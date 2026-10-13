@@ -115,34 +115,7 @@ export function formatBalanceMessage(
       lines.push(`${presentations[0].emoji} ${presentations[0].label}`);
     }
     lines.push("");
-
-    for (const account of group.accounts) {
-      const emoji = ACCOUNT_TYPE_EMOJI[account.type];
-      if (!account.countsAsAsset) {
-        const funding = account.linkedFundingName
-          ? `привязана к ${escapeHtml(account.linkedFundingName)}`
-          : "привязана к другому счёту";
-        lines.push(`${emoji} ${escapeHtml(account.name)} · ${funding}`);
-        continue;
-      }
-
-      const shown = presentAccuracy(account);
-      const status = uniform ? "" : ` · ${shown.emoji} ${shown.label}`;
-      lines.push(
-        `${emoji} ${escapeHtml(account.name)} · ${formatMinor(account.amountMinor, account.currency)}${status}`,
-      );
-      if (account.pendingMinor !== 0n) {
-        lines.push(
-          `ожидает ${formatMinor(account.pendingMinor, account.currency, { signed: true })} · доступно ${formatMinor(account.availableMinor, account.currency)}`,
-        );
-      }
-      if (
-        account.confirmedMinor !== null &&
-        account.confirmedMinor !== account.amountMinor
-      ) {
-        lines.push(`банк ${formatMinor(account.confirmedMinor, account.currency)}`);
-      }
-    }
+    lines.push(formatBalanceAccountBlock(group.accounts, uniform));
     lines.push("");
   }
 
@@ -152,6 +125,88 @@ export function formatBalanceMessage(
   }
 
   return lines.join("\n");
+}
+
+const BALANCE_COLUMN_GAP = 3;
+
+function formatBalanceAccountBlock(accounts: AccountBalanceView[], uniform: boolean): string {
+  const rows = accounts.map((account) => balanceAccountRow(account, uniform));
+  const withAmount = rows.filter((row) => row.amount !== null);
+  const labelWidth = Math.max(0, ...withAmount.map((row) => displayWidth(row.label)));
+  const amountWidth = Math.max(0, ...withAmount.map((row) => displayWidth(row.amount!)));
+
+  const blocks = rows.map((row) => {
+    const lines: string[] = [];
+    if (row.amount === null) {
+      lines.push(row.label);
+    } else {
+      lines.push(
+        `${padRight(row.label, labelWidth)}${" ".repeat(BALANCE_COLUMN_GAP)}${padLeft(row.amount, amountWidth)}`,
+      );
+    }
+    lines.push(...row.details);
+    return lines.join("\n");
+  });
+
+  return `<pre>${escapeHtml(blocks.join("\n\n"))}</pre>`;
+}
+
+function balanceAccountRow(
+  account: AccountBalanceView,
+  uniform: boolean,
+): { label: string; amount: string | null; details: string[] } {
+  const emoji = ACCOUNT_TYPE_EMOJI[account.type];
+  if (!account.countsAsAsset) {
+    const funding = account.linkedFundingName
+      ? `привязана к ${account.linkedFundingName}`
+      : "привязана к другому счёту";
+    return {
+      label: `${emoji} ${account.name}`,
+      amount: null,
+      details: [`   ${funding}`],
+    };
+  }
+
+  const details: string[] = [];
+  if (!uniform) {
+    const shown = presentAccuracy(account);
+    details.push(`   ${shown.emoji} ${shown.label}`);
+  }
+  if (account.pendingMinor !== 0n) {
+    details.push(
+      `   ожидает ${formatMinor(account.pendingMinor, account.currency, { signed: true })} · доступно ${formatMinor(account.availableMinor, account.currency)}`,
+    );
+  }
+  if (account.confirmedMinor !== null && account.confirmedMinor !== account.amountMinor) {
+    details.push(`   банк ${formatMinor(account.confirmedMinor, account.currency)}`);
+  }
+
+  return {
+    label: `${emoji} ${account.name}`,
+    amount: formatMinor(account.amountMinor, account.currency),
+    details,
+  };
+}
+
+/** Monospace column width: one emoji cell is two columns, a variation selector is none. */
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    if (code === 0xfe0e || code === 0xfe0f || code === 0x200d) continue;
+    width += code > 0xffff || (code >= 0x2300 && code <= 0x27bf) ? 2 : 1;
+  }
+  return width;
+}
+
+function padRight(text: string, width: number): string {
+  const extra = width - displayWidth(text);
+  return extra > 0 ? `${text}${" ".repeat(extra)}` : text;
+}
+
+function padLeft(text: string, width: number): string {
+  const extra = width - displayWidth(text);
+  return extra > 0 ? `${" ".repeat(extra)}${text}` : text;
 }
 
 export function formatAccountsList(balances: AccountBalanceView[]): string {

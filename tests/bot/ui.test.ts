@@ -95,9 +95,13 @@ describe("financial screens", () => {
       ],
       { now },
     );
-    expect(text).toContain("Ok · €1.00 · 🕒 Расчётный");
-    expect(text).toContain("Gap · €2.00 · ⚠️ Требует сверки");
-    expect(text).toContain("банк €1.50");
+    const pre = text.match(/<pre>([\s\S]*?)<\/pre>/)?.[1] ?? "";
+    const amountRows = pre.split("\n\n").map((block) => block.split("\n")[0]!);
+    expect(new Set(amountRows.map((row) => row.length)).size).toBe(1);
+    expect(pre).toContain("🕒 Расчётный");
+    expect(pre).toContain("⚠️ Требует сверки");
+    expect(pre).toContain("банк €1.50");
+    expect(text).not.toContain("· €");
   });
 
   it("does not turn a linked card into a second balance", () => {
@@ -115,8 +119,31 @@ describe("financial screens", () => {
       { now },
     );
     expect(text.match(/<b>€/g)).toHaveLength(1);
-    expect(text).toContain("Visa · привязана к Bank");
+    expect(text).toContain("Visa");
+    expect(text).toContain("привязана к Bank");
     expect(text).not.toContain("€50.00");
+  });
+
+  it("keeps amounts in one column with a blank line between accounts", () => {
+    const text = formatBalanceMessage(
+      [
+        account({ name: "Crédit Agricole", amountMinor: 259_377n }),
+        account({ name: "Revolut", amountMinor: 66_564n }),
+        account({ name: "Unicredit", amountMinor: 827_535n }),
+      ],
+      { now },
+    );
+    const pre = text.match(/<pre>([\s\S]*?)<\/pre>/)?.[1];
+    expect(pre).toBeTruthy();
+    const rows = pre!.split("\n\n");
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map((row) => row.length)).size).toBe(1);
+    const decimals = rows.map((row) => row.length - row.lastIndexOf("."));
+    expect(new Set(decimals).size).toBe(1);
+    expect(rows[0]).toContain("Crédit Agricole");
+    expect(rows[0]?.endsWith("€2 593.77")).toBe(true);
+    expect(rows[1]?.endsWith("€665.64")).toBe(true);
+    expect(rows[2]?.endsWith("€8 275.35")).toBe(true);
   });
 
   it("prints a bank figure only when it differs from the calculation", () => {
