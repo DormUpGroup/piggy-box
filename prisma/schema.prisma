@@ -1,0 +1,314 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum AccountType {
+  BANK
+  CARD
+  CASH
+  WALLET
+  OTHER
+}
+
+enum BalanceAccuracyStatus {
+  VERIFIED
+  ESTIMATED
+  DISCREPANCY
+  UNKNOWN
+}
+
+enum TransactionType {
+  EXPENSE
+  INCOME
+  TRANSFER
+  ADJUSTMENT
+  REFUND
+}
+
+enum TransactionStatus {
+  PENDING
+  POSTED
+  REVERSED
+  REFUNDED
+  NEEDS_REVIEW
+}
+
+enum TransactionSource {
+  MANUAL
+  GOOGLE_WALLET
+  APPLE_WALLET
+  BANK_APP
+  CSV_IMPORT
+  SYSTEM
+}
+
+enum SnapshotSource {
+  OPENING
+  USER_RECONCILE
+  STATEMENT
+  SYSTEM
+}
+
+enum ReconciliationStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id          String   @id @default(cuid())
+  telegramId  BigInt   @unique
+  displayName String?
+  timezone    String   @default("Europe/Rome")
+  locale      String   @default("ru")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  settings           UserSettings?
+  accounts           Account[]
+  paymentInstruments PaymentInstrument[]
+  categories         Category[]
+  merchants          Merchant[]
+  merchantRules      MerchantRule[]
+  transactions       Transaction[]
+  ledgerEntries      LedgerEntry[]
+  balanceSnapshots   BalanceSnapshot[]
+  reconciliations    Reconciliation[]
+  balanceAdjustments BalanceAdjustment[]
+  auditLogs          AuditLog[]
+}
+
+model UserSettings {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  defaultCurrency  String   @default("EUR")
+  defaultAccountId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultAccount Account? @relation("DefaultAccount", fields: [defaultAccountId], references: [id], onDelete: SetNull)
+}
+
+model Account {
+  id             String                @id @default(cuid())
+  userId         String
+  name           String
+  type           AccountType
+  currency       String
+  accuracyStatus BalanceAccuracyStatus @default(UNKNOWN)
+  isArchived     Boolean               @default(false)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentInstruments   PaymentInstrument[]
+  transactions         Transaction[]        @relation("TransactionAccount")
+  counterpartyOf       Transaction[]        @relation("TransactionCounterparty")
+  ledgerEntries        LedgerEntry[]
+  balanceSnapshots     BalanceSnapshot[]
+  reconciliations      Reconciliation[]
+  balanceAdjustments   BalanceAdjustment[]
+  defaultForSettings   UserSettings[]       @relation("DefaultAccount")
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model PaymentInstrument {
+  id          String   @id @default(cuid())
+  userId      String
+  accountId   String
+  label       String
+  lastFour    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([userId, accountId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  userId    String?
+  name      String
+  emoji     String
+  slug      String
+  isSystem  Boolean  @default(false)
+  parentId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent       Category?    @relation("CategoryTree", fields: [parentId], references: [id])
+  children     Category[]   @relation("CategoryTree")
+  transactions Transaction[]
+  merchantRules MerchantRule[]
+
+  @@unique([userId, slug])
+  @@index([slug])
+}
+
+model Merchant {
+  id        String   @id @default(cuid())
+  userId    String?
+  name      String
+  normalizedName String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions  Transaction[]
+  merchantRules MerchantRule[]
+
+  @@unique([userId, normalizedName])
+  @@index([normalizedName])
+}
+
+model MerchantRule {
+  id         String   @id @default(cuid())
+  userId     String
+  merchantId String?
+  matchText  String
+  categoryId String
+  priority   Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  category Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([userId, matchText])
+}
+
+model Transaction {
+  id                    String            @id @default(cuid())
+  userId                String
+  accountId             String
+  counterpartyAccountId String?
+  categoryId            String?
+  merchantId            String?
+  type                  TransactionType
+  status                TransactionStatus @default(POSTED)
+  amountMinor           BigInt
+  currency              String
+  merchantText          String?
+  notes                 String?
+  source                TransactionSource @default(MANUAL)
+  externalId            String?
+  occurredAt            DateTime
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account             Account            @relation("TransactionAccount", fields: [accountId], references: [id])
+  counterpartyAccount Account?           @relation("TransactionCounterparty", fields: [counterpartyAccountId], references: [id])
+  category            Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  merchant            Merchant?          @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  ledgerEntries       LedgerEntry[]
+  balanceAdjustment   BalanceAdjustment?
+
+  @@unique([source, externalId])
+  @@index([userId, occurredAt])
+  @@index([accountId, occurredAt])
+  @@index([userId, type, occurredAt])
+}
+
+model LedgerEntry {
+  id            String   @id @default(cuid())
+  userId        String
+  accountId     String
+  transactionId String
+  amountMinor   BigInt
+  currency      String
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account     Account     @relation(fields: [accountId], references: [id])
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([transactionId])
+  @@index([userId, accountId])
+}
+
+model BalanceSnapshot {
+  id          String         @id @default(cuid())
+  userId      String
+  accountId   String
+  amountMinor BigInt
+  currency    String
+  asOf        DateTime
+  source      SnapshotSource
+  note        String?
+  createdAt   DateTime       @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, asOf])
+  @@index([userId, accountId])
+}
+
+model Reconciliation {
+  id             String               @id @default(cuid())
+  userId         String
+  accountId      String
+  estimatedMinor BigInt
+  actualMinor    BigInt
+  deltaMinor     BigInt
+  status         ReconciliationStatus @default(OPEN)
+  note           String?
+  resolvedAt     DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  balanceAdjustments BalanceAdjustment[]
+
+  @@index([userId, accountId])
+}
+
+model BalanceAdjustment {
+  id               String   @id @default(cuid())
+  userId           String
+  accountId        String
+  reconciliationId String
+  transactionId    String   @unique
+  amountMinor      BigInt
+  currency         String
+  note             String?
+  createdAt        DateTime @default(now())
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account        Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reconciliation Reconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  transaction    Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, accountId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}

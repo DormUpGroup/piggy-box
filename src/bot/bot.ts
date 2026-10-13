@@ -1,0 +1,152 @@
+import { Bot } from "grammy";
+import type { AccountType } from "@prisma/client";
+import { getEnv } from "../config/env.js";
+import { authMiddleware, type BotContext } from "./middleware/auth.js";
+import { MAIN_MENU, mainMenuKeyboard } from "./keyboards.js";
+import { formatHelp } from "./formatters/messages.js";
+import { clearWizard, parseAccountTypeCallback } from "./session.js";
+import { handleBalance } from "./handlers/balance.js";
+import {
+  handleAccountCreateStart,
+  handleAccounts,
+  handleAccountTypeCallback,
+  handleAccountWizardText,
+} from "./handlers/accounts.js";
+import {
+  handleAddMenu,
+  handleAddTypeCallback,
+  handleAddWizardText,
+  handleTransferAccountCallback,
+  tryHandleNaturalLanguage,
+} from "./handlers/add.js";
+import { handleReportMenu, handleReportPeriod } from "./handlers/report.js";
+import {
+  handleReconcileAccountCallback,
+  handleReconcileConfirm,
+  handleReconcileDismiss,
+  handleReconcileMenu,
+  handleReconcileWizardText,
+} from "./handlers/reconcile.js";
+import { handleCategoryCallback, handleTransactions } from "./handlers/transactions.js";
+import { handleSettings, tryHandleSettingsText } from "./handlers/settings.js";
+
+export function createBot(): Bot<BotContext> {
+  const env = getEnv();
+  const bot = new Bot<BotContext>(env.TELEGRAM_BOT_TOKEN);
+
+  bot.use(authMiddleware());
+
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      [
+        "🐷 <b>FinanceBot</b>",
+        "",
+        "Личный учёт финансов в Telegram.",
+        "Создайте счета и добавляйте операции — баланс и отчёты посчитаю сам.",
+        "",
+        "Начните с «💳 Счета».",
+      ].join("\n"),
+      { parse_mode: "HTML", reply_markup: mainMenuKeyboard() },
+    );
+  });
+
+  bot.command("help", async (ctx) => {
+    await ctx.reply(formatHelp(), { parse_mode: "HTML" });
+  });
+
+  bot.command("balance", (ctx) => handleBalance(ctx));
+  bot.command("accounts", (ctx) => handleAccounts(ctx));
+  bot.command("add", (ctx) => handleAddMenu(ctx));
+  bot.command("transactions", (ctx) => handleTransactions(ctx));
+  bot.command("report", (ctx) => handleReportMenu(ctx));
+  bot.command("reconcile", (ctx) => handleReconcileMenu(ctx));
+  bot.command("settings", (ctx) => handleSettings(ctx));
+
+  bot.hears(MAIN_MENU.BALANCE, (ctx) => handleBalance(ctx));
+  bot.hears(MAIN_MENU.ACCOUNTS, (ctx) => handleAccounts(ctx));
+  bot.hears(MAIN_MENU.ADD, (ctx) => handleAddMenu(ctx));
+  bot.hears(MAIN_MENU.REPORT, (ctx) => handleReportMenu(ctx));
+  bot.hears(MAIN_MENU.RECONCILE, (ctx) => handleReconcileMenu(ctx));
+  bot.hears(MAIN_MENU.SETTINGS, (ctx) => handleSettings(ctx));
+
+  bot.callbackQuery("account:create", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await handleAccountCreateStart(ctx);
+  });
+
+  bot.callbackQuery("account:refresh", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await handleAccounts(ctx);
+  });
+
+  bot.callbackQuery(/^atype:/, async (ctx) => {
+    const type = parseAccountTypeCallback(ctx.callbackQuery.data);
+    if (!type) {
+      await ctx.answerCallbackQuery({ text: "Неизвестный тип" });
+      return;
+    }
+    await handleAccountTypeCallback(ctx, type as AccountType);
+  });
+
+  bot.callbackQuery("add:expense", (ctx) => handleAddTypeCallback(ctx, "expense"));
+  bot.callbackQuery("add:income", (ctx) => handleAddTypeCallback(ctx, "income"));
+  bot.callbackQuery("add:transfer", (ctx) => handleAddTypeCallback(ctx, "transfer"));
+
+  bot.callbackQuery(/^xfer_from:(.+)$/, async (ctx) => {
+    const id = ctx.match![1]!;
+    await handleTransferAccountCallback(ctx, "from", id);
+  });
+
+  bot.callbackQuery(/^xfer_to:(.+)$/, async (ctx) => {
+    const id = ctx.match![1]!;
+    await handleTransferAccountCallback(ctx, "to", id);
+  });
+
+  bot.callbackQuery("report:today", (ctx) => handleReportPeriod(ctx, "today"));
+  bot.callbackQuery("report:week", (ctx) => handleReportPeriod(ctx, "week"));
+  bot.callbackQuery("report:month", (ctx) => handleReportPeriod(ctx, "month"));
+
+  bot.callbackQuery(/^recon_acc:(.+)$/, async (ctx) => {
+    await handleReconcileAccountCallback(ctx, ctx.match![1]!);
+  });
+
+  bot.callbackQuery(/^recon:confirm:(.+)$/, async (ctx) => {
+    await handleReconcileConfirm(ctx, ctx.match![1]!);
+  });
+
+  bot.callbackQuery(/^recon:dismiss:(.+)$/, async (ctx) => {
+    await handleReconcileDismiss(ctx, ctx.match![1]!);
+  });
+
+  bot.callbackQuery(/^cat:([^:]+):(.+)$/, async (ctx) => {
+    await handleCategoryCallback(ctx, ctx.match![1]!, ctx.match![2]!);
+  });
+
+  bot.callbackQuery("cancel", async (ctx) => {
+    clearWizard(ctx.telegramUserId);
+    await ctx.answerCallbackQuery({ text: "Отменено" });
+    await ctx.reply("Отменено.");
+  });
+
+  bot.on("message:text", async (ctx) => {
+    const text = ctx.message.text.trim();
+    if (text.startsWith("/")) return;
+
+    if (await handleAccountWizardText(ctx, text)) return;
+    if (await handleAddWizardText(ctx, text)) return;
+    if (await handleReconcileWizardText(ctx, text)) return;
+    if (await tryHandleSettingsText(ctx, text)) return;
+    if (await tryHandleNaturalLanguage(ctx, text)) return;
+
+    await ctx.reply(
+      "Не понял. Используйте меню или пример:\n<code>Потратил 12 евро на обед</code>\n\n/help — справка",
+      { parse_mode: "HTML" },
+    );
+  });
+
+  bot.catch((err) => {
+    console.error("Bot error:", err.error);
+  });
+
+  return bot;
+}
