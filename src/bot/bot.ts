@@ -11,11 +11,14 @@ import {
   handleAccounts,
   handleAccountTypeCallback,
   handleAccountWizardText,
+  handleFundingCallback,
 } from "./handlers/accounts.js";
 import {
+  handleAddConfirm,
   handleAddMenu,
   handleAddTypeCallback,
   handleAddWizardText,
+  handleRefundTargetCallback,
   handleTransferAccountCallback,
   tryHandleNaturalLanguage,
 } from "./handlers/add.js";
@@ -39,10 +42,10 @@ export function createBot(): Bot<BotContext> {
   bot.command("start", async (ctx) => {
     await ctx.reply(
       [
-        "🐷 <b>FinanceBot</b>",
+        "🐷 <b>Piggy Box</b>",
         "",
-        "Личный учёт финансов в Telegram.",
-        "Создайте счета и добавляйте операции — баланс и отчёты посчитаю сам.",
+        "Личный учёт денег.",
+        "Сначала создайте счёт, потом добавляйте операции.",
         "",
         "Начните с «💳 Счета».",
       ].join("\n"),
@@ -91,6 +94,17 @@ export function createBot(): Bot<BotContext> {
   bot.callbackQuery("add:expense", (ctx) => handleAddTypeCallback(ctx, "expense"));
   bot.callbackQuery("add:income", (ctx) => handleAddTypeCallback(ctx, "income"));
   bot.callbackQuery("add:transfer", (ctx) => handleAddTypeCallback(ctx, "transfer"));
+  bot.callbackQuery("add:refund", (ctx) => handleAddTypeCallback(ctx, "refund"));
+  bot.callbackQuery("add:confirm", (ctx) => handleAddConfirm(ctx));
+
+  bot.callbackQuery(/^fund:(.+)$/, async (ctx) => {
+    const value = ctx.match![1]!;
+    await handleFundingCallback(ctx, value === "skip" ? null : value);
+  });
+
+  bot.callbackQuery(/^refund_tx:(.+)$/, async (ctx) => {
+    await handleRefundTargetCallback(ctx, ctx.match![1]!);
+  });
 
   bot.callbackQuery(/^xfer_from:(.+)$/, async (ctx) => {
     const id = ctx.match![1]!;
@@ -144,8 +158,13 @@ export function createBot(): Bot<BotContext> {
     );
   });
 
-  bot.catch((err) => {
+  bot.catch(async (err) => {
     console.error("Bot error:", err.error);
+    try {
+      await err.ctx.reply("Не получилось выполнить команду. Попробуйте ещё раз или откройте /help.");
+    } catch {
+      // The chat may already be gone.
+    }
   });
 
   return bot;

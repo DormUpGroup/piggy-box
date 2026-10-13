@@ -12,6 +12,7 @@ const envSchema = z.object({
   DEFAULT_TIMEZONE: z.string().default("Europe/Rome"),
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  INGESTION_TOKEN: z.string().min(16).optional(),
 });
 
 export type Env = {
@@ -23,6 +24,7 @@ export type Env = {
   DEFAULT_TIMEZONE: string;
   PORT: number;
   NODE_ENV: "development" | "test" | "production";
+  INGESTION_TOKEN?: string;
 };
 
 function parseAllowedIds(raw: string): bigint[] {
@@ -66,6 +68,7 @@ export function getEnv(): Env {
     DEFAULT_TIMEZONE: parsed.data.DEFAULT_TIMEZONE,
     PORT: parsed.data.PORT,
     NODE_ENV: parsed.data.NODE_ENV,
+    ...(parsed.data.INGESTION_TOKEN ? { INGESTION_TOKEN: parsed.data.INGESTION_TOKEN } : {}),
   };
 
   return cached;

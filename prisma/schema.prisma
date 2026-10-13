@@ -46,6 +46,23 @@ enum TransactionSource {
   BANK_APP
   CSV_IMPORT
   SYSTEM
+  MOCK
+  APPLE_SHORTCUT
+  ANDROID_NOTIFICATION
+  BANK_STATEMENT
+}
+
+enum IngestSource {
+  MOCK
+  APPLE_SHORTCUT
+  ANDROID_NOTIFICATION
+  BANK_STATEMENT
+}
+
+enum SourceEventStatus {
+  POSTED
+  DUPLICATE
+  NEEDS_REVIEW
 }
 
 enum SnapshotSource {
@@ -82,6 +99,8 @@ model User {
   reconciliations    Reconciliation[]
   balanceAdjustments BalanceAdjustment[]
   auditLogs          AuditLog[]
+  sourceEvents       SourceEvent[]
+  accountSourceMaps  AccountSourceMap[]
 }
 
 model UserSettings {
@@ -102,12 +121,16 @@ model Account {
   name           String
   type           AccountType
   currency       String
-  accuracyStatus BalanceAccuracyStatus @default(UNKNOWN)
-  isArchived     Boolean               @default(false)
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  accuracyStatus   BalanceAccuracyStatus @default(UNKNOWN)
+  isArchived       Boolean               @default(false)
+  fundingAccountId String?
+  lastReconciledAt DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fundingAccount       Account?             @relation("CardFunding", fields: [fundingAccountId], references: [id], onDelete: Restrict)
+  fundedCards          Account[]            @relation("CardFunding")
   paymentInstruments   PaymentInstrument[]
   transactions         Transaction[]        @relation("TransactionAccount")
   counterpartyOf       Transaction[]        @relation("TransactionCounterparty")
@@ -116,9 +139,11 @@ model Account {
   reconciliations      Reconciliation[]
   balanceAdjustments   BalanceAdjustment[]
   defaultForSettings   UserSettings[]       @relation("DefaultAccount")
+  sourceMaps           AccountSourceMap[]
 
   @@unique([userId, name])
   @@index([userId])
+  @@index([fundingAccountId])
 }
 
 model PaymentInstrument {
@@ -206,19 +231,24 @@ model Transaction {
   notes                 String?
   source                TransactionSource @default(MANUAL)
   externalId            String?
+  relatedTransactionId  String?
   occurredAt            DateTime
   createdAt             DateTime          @default(now())
   updatedAt             DateTime          @updatedAt
 
   user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  relatedTransaction   Transaction?       @relation("TransactionRelation", fields: [relatedTransactionId], references: [id], onDelete: Restrict)
+  dependentTransactions Transaction[]     @relation("TransactionRelation")
   account             Account            @relation("TransactionAccount", fields: [accountId], references: [id])
   counterpartyAccount Account?           @relation("TransactionCounterparty", fields: [counterpartyAccountId], references: [id])
   category            Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   merchant            Merchant?          @relation(fields: [merchantId], references: [id], onDelete: SetNull)
   ledgerEntries       LedgerEntry[]
   balanceAdjustment   BalanceAdjustment?
+  sourceEvents        SourceEvent[]
 
   @@unique([source, externalId])
+  @@index([relatedTransactionId])
   @@index([userId, occurredAt])
   @@index([accountId, occurredAt])
   @@index([userId, type, occurredAt])
@@ -231,12 +261,15 @@ model LedgerEntry {
   transactionId String
   amountMinor   BigInt
   currency      String
+  effectiveAt   DateTime
   createdAt     DateTime @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   account     Account     @relation(fields: [accountId], references: [id])
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
+  @@unique([transactionId, accountId])
+  @@index([accountId, effectiveAt])
   @@index([accountId, createdAt])
   @@index([transactionId])
   @@index([userId, accountId])
@@ -264,6 +297,7 @@ model Reconciliation {
   id             String               @id @default(cuid())
   userId         String
   accountId      String
+  asOf           DateTime
   estimatedMinor BigInt
   actualMinor    BigInt
   deltaMinor     BigInt
@@ -297,6 +331,39 @@ model BalanceAdjustment {
   transaction    Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
   @@index([userId, accountId])
+}
+
+model SourceEvent {
+  id             String            @id @default(cuid())
+  userId         String
+  source         IngestSource
+  externalId     String
+  payload        Json
+  status         SourceEventStatus
+  transactionId  String?
+  reviewReason   String?
+  createdAt      DateTime          @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, source, externalId])
+  @@index([userId, createdAt])
+}
+
+model AccountSourceMap {
+  id          String       @id @default(cuid())
+  userId      String
+  accountId   String
+  source      IngestSource
+  externalKey String
+  createdAt   DateTime     @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source, externalKey])
+  @@index([accountId])
 }
 
 model AuditLog {

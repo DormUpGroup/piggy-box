@@ -1,5 +1,5 @@
 import type { AccountType } from "@prisma/client";
-import { createAccount, listAccountBalances } from "../../domain/accounts.js";
+import { createAccount, listAccountBalances, listAccounts } from "../../domain/accounts.js";
 import { parseAmountToMinor } from "../../finance/money.js";
 import { getEnv } from "../../config/env.js";
 import {
@@ -9,6 +9,7 @@ import {
 import {
   accountTypeKeyboard,
   accountsActionsKeyboard,
+  fundingAccountKeyboard,
 } from "../keyboards.js";
 import { clearWizard, getSession, startWizard } from "../session.js";
 import type { BotContext } from "../middleware/auth.js";
@@ -71,6 +72,9 @@ export async function handleAccountWizardText(
         type,
         currency,
         openingBalanceMinor: opening,
+        ...(wizard.data.fundingAccountId
+          ? { fundingAccountId: wizard.data.fundingAccountId }
+          : {}),
       });
       clearWizard(ctx.telegramUserId);
       const balances = await listAccountBalances(ctx.dbUserId);
@@ -97,8 +101,46 @@ export async function handleAccountTypeCallback(
     return;
   }
   session.wizard.data.type = type;
-  session.wizard.step = "currency";
   await ctx.answerCallbackQuery();
+
+  if (type === "CARD") {
+    const fundable = (await listAccounts(ctx.dbUserId)).filter(
+      (account) =>
+        (account.type === "BANK" || account.type === "WALLET") && !account.fundingAccountId,
+    );
+    if (fundable.length > 0) {
+      session.wizard.step = "funding";
+      await ctx.reply(
+        "К какому счёту привязать карту? Списания пойдут на него и не задвоят баланс.",
+        { reply_markup: fundingAccountKeyboard(fundable) },
+      );
+      return;
+    }
+  }
+
+  session.wizard.step = "currency";
+  await ctx.reply(
+    `Валюта? По умолчанию <code>${getEnv().DEFAULT_CURRENCY}</code>\nОтправьте код (EUR, USD, ILS) или «${getEnv().DEFAULT_CURRENCY}»`,
+    { parse_mode: "HTML" },
+  );
+}
+
+export async function handleFundingCallback(
+  ctx: BotContext,
+  fundingAccountId: string | null,
+): Promise<void> {
+  const session = getSession(ctx.telegramUserId);
+  if (!session.wizard || session.wizard.kind !== "create_account") {
+    await ctx.answerCallbackQuery({ text: "Сессия истекла" });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  if (fundingAccountId) {
+    session.wizard.data.fundingAccountId = fundingAccountId;
+  } else {
+    delete session.wizard.data.fundingAccountId;
+  }
+  session.wizard.step = "currency";
   await ctx.reply(
     `Валюта? По умолчанию <code>${getEnv().DEFAULT_CURRENCY}</code>\nОтправьте код (EUR, USD, ILS) или «${getEnv().DEFAULT_CURRENCY}»`,
     { parse_mode: "HTML" },

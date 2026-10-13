@@ -1,10 +1,12 @@
 import { listAccounts } from "../../domain/accounts.js";
+import { getUserTimezone } from "../../domain/users.js";
 import {
   confirmAdjustment,
   dismissReconciliation,
   startReconciliation,
 } from "../../domain/reconciliation.js";
 import { parseAmountToMinor } from "../../finance/money.js";
+import { parseUserDateTime } from "../../finance/time.js";
 import { formatReconciliation, formatTransactionNotice } from "../formatters/messages.js";
 import {
   accountsSelectKeyboard,
@@ -14,7 +16,7 @@ import { clearWizard, getSession, startWizard } from "../session.js";
 import type { BotContext } from "../middleware/auth.js";
 
 export async function handleReconcileMenu(ctx: BotContext): Promise<void> {
-  const accounts = await listAccounts(ctx.dbUserId);
+  const accounts = (await listAccounts(ctx.dbUserId)).filter((account) => !account.fundingAccountId);
   if (accounts.length === 0) {
     await ctx.reply("Сначала создайте счёт (/accounts)");
     return;
@@ -49,7 +51,7 @@ export async function handleReconcileWizardText(
   text: string,
 ): Promise<boolean> {
   const wizard = getSession(ctx.telegramUserId).wizard;
-  if (!wizard || wizard.kind !== "reconcile" || wizard.step !== "actual") {
+  if (!wizard || wizard.kind !== "reconcile" || (wizard.step !== "actual" && wizard.step !== "asof")) {
     return false;
   }
 
@@ -58,11 +60,24 @@ export async function handleReconcileWizardText(
     const account = accounts.find((a) => a.id === wizard.data.accountId);
     if (!account) throw new Error("Счёт не найден");
 
-    const actualMinor = parseAmountToMinor(text, account.currency);
+    if (wizard.step === "actual") {
+      const actualMinor = parseAmountToMinor(text, account.currency);
+      wizard.data.actualMinor = actualMinor.toString();
+      wizard.step = "asof";
+      await ctx.reply(
+        "На какой момент этот остаток?\n<code>13.10.2026 18:30</code> или «-» для текущего времени",
+        { parse_mode: "HTML" },
+      );
+      return true;
+    }
+
+    const asOf = parseUserDateTime(text, await getUserTimezone(ctx.dbUserId));
+    const actualMinor = BigInt(wizard.data.actualMinor!);
     const result = await startReconciliation({
       userId: ctx.dbUserId,
       accountId: account.id,
       actualMinor,
+      asOf,
     });
 
     clearWizard(ctx.telegramUserId);
@@ -73,6 +88,9 @@ export async function handleReconcileWizardText(
       estimatedMinor: result.estimatedMinor,
       actualMinor: result.actualMinor,
       deltaMinor: result.deltaMinor,
+      asOfLabel: text.trim() === "-" ? "сейчас" : text.trim(),
+      pendingCount: result.pendingCount,
+      laterCount: result.laterCount,
     });
 
     if (result.deltaMinor === 0n) {

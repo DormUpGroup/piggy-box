@@ -14,6 +14,7 @@ export async function handleSettings(ctx: BotContext): Promise<void> {
 
   await ctx.reply(
     [
+      "🐷 <b>Piggy Box</b>",
       "⚙️ <b>Настройки</b>",
       "",
       `Язык: ${escapeHtml(user.locale)}`,

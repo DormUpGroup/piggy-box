@@ -5,6 +5,7 @@ export type WizardKind =
   | "add_expense"
   | "add_income"
   | "add_transfer"
+  | "add_refund"
   | "reconcile";
 
 export type SessionData = {

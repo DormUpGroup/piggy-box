@@ -33,11 +33,15 @@ src/
 
 ## Money model
 
-- Amounts stored as `BigInt` **minor units** (cents for EUR).
-- Balance = latest `BalanceSnapshot` + sum of `LedgerEntry` after `asOf`.
-- Transfers create two ledger legs; excluded from spend reports.
-- Adjustments are `TransactionType.ADJUSTMENT` — not consumer spend.
-- Different currencies are never summed without an FX rate (not in Phase 1).
+- Amounts stored as `BigInt` **minor units**. Decimal places come from the currency, not a fixed `2`.
+- Each ledger row has `effectiveAt` (the operation time). Balance at time T uses the latest snapshot with `asOf <= T`, then posted entries in `(asOf, T]`.
+- Pending transactions are not ledger rows. They change the available balance only. Posting a pending row creates one ledger entry.
+- A confirmed bank figure is a `USER_RECONCILE` or `STATEMENT` snapshot. A calculated balance is never shown as that figure.
+- A card with `fundingAccountId` posts onto that account and is excluded from the currency total.
+- Refunds reference the original expense. Corrections reverse a posted row and add a new one; rows at or before the latest snapshot are left unchanged.
+- Transfers create two ledger legs and stay out of spend reports.
+- Adjustments are `TransactionType.ADJUSTMENT` and are not consumer spend.
+- Different currencies are never summed. There is no FX rate in Phase 1.
 
 ## Security (Phase 1)
 

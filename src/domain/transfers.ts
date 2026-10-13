@@ -6,6 +6,7 @@ import {
 import { prisma } from "../db/prisma.js";
 import { absMinor, assertSameCurrency } from "../finance/money.js";
 import { computeAccountBalance, getAccountForUser } from "./accounts.js";
+import { refreshAccuracy } from "./ledger.js";
 
 export async function createTransfer(input: {
   userId: string;
@@ -26,6 +27,12 @@ export async function createTransfer(input: {
     getAccountForUser(input.userId, input.fromAccountId),
     getAccountForUser(input.userId, input.toAccountId),
   ]);
+
+  if (from.fundingAccountId || to.fundingAccountId) {
+    throw new Error(
+      "Привязанная карта не хранит свой баланс. Переводите между счетами, с которых она списывается",
+    );
+  }
 
   assertSameCurrency(from.currency, to.currency);
 
@@ -62,6 +69,7 @@ export async function createTransfer(input: {
           transactionId: created.id,
           amountMinor: -amount,
           currency,
+          effectiveAt: occurredAt,
         },
         {
           userId: input.userId,
@@ -69,14 +77,13 @@ export async function createTransfer(input: {
           transactionId: created.id,
           amountMinor: amount,
           currency,
+          effectiveAt: occurredAt,
         },
       ],
     });
 
-    await tx.account.updateMany({
-      where: { id: { in: [from.id, to.id] } },
-      data: { accuracyStatus: "ESTIMATED" },
-    });
+    await refreshAccuracy(tx, from.id, occurredAt);
+    await refreshAccuracy(tx, to.id, occurredAt);
 
     await tx.auditLog.create({
       data: {

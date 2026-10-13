@@ -9,10 +9,20 @@ async function main() {
   await prisma.$connect();
   console.log("Connected to database");
 
-  createHealthServer(env.PORT);
-
   const bot = createBot();
+  createHealthServer(env.PORT, {
+    token: env.INGESTION_TOKEN,
+    allowedTelegramUserIds: env.ALLOWED_TELEGRAM_USER_IDS,
+    notify: async ({ telegramUserId, text }) => {
+      await bot.api.sendMessage(telegramUserId.toString(), text, { parse_mode: "HTML" });
+    },
+  });
   console.log("Starting Telegram bot (long polling)…");
+  const keepalive = setInterval(() => {
+    void prisma.$queryRaw`SELECT 1`.catch(() => undefined);
+  }, 4 * 60 * 1000);
+  keepalive.unref();
+
   await bot.start({
     onStart: (info) => {
       console.log(`Bot @${info.username} is running`);

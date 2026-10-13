@@ -5,8 +5,14 @@ import {
   SnapshotSource,
 } from "@prisma/client";
 import { prisma } from "../db/prisma.js";
-import { computeBalanceFromLedger } from "../finance/balance.js";
+import {
+  computeBalanceFromLedger,
+  groupAssetBalances,
+  selectBalanceAnchor,
+  selectConfirmedSnapshot,
+} from "../finance/balance.js";
 import { assertSameCurrency } from "../finance/money.js";
+import { signedLedgerAmount } from "../finance/posting.js";
 
 export type AccountBalanceView = {
   accountId: string;
@@ -14,7 +20,13 @@ export type AccountBalanceView = {
   type: AccountType;
   currency: string;
   amountMinor: bigint;
+  pendingMinor: bigint;
+  availableMinor: bigint;
+  confirmedMinor: bigint | null;
+  confirmedAsOf: Date | null;
   accuracyStatus: BalanceAccuracyStatus;
+  countsAsAsset: boolean;
+  linkedFundingName: string | null;
 };
 
 export async function listAccounts(userId: string) {
@@ -36,8 +48,8 @@ export async function findAccountByNameHint(userId: string, hint: string) {
   const accounts = await listAccounts(userId);
   const normalized = hint.trim().toLowerCase();
   return (
-    accounts.find((a) => a.name.toLowerCase() === normalized) ??
-    accounts.find((a) => a.name.toLowerCase().includes(normalized)) ??
+    accounts.find((account) => account.name.toLowerCase() === normalized) ??
+    accounts.find((account) => account.name.toLowerCase().includes(normalized)) ??
     null
   );
 }
@@ -48,12 +60,30 @@ export async function createAccount(input: {
   type: AccountType;
   currency: string;
   openingBalanceMinor: bigint;
+  fundingAccountId?: string;
 }): Promise<AccountBalanceView> {
   const currency = input.currency.toUpperCase();
   const name = input.name.trim();
   if (!name) throw new Error("Укажите название счёта");
 
+  let fundingAccountId: string | null = null;
+  if (input.fundingAccountId) {
+    if (input.type !== AccountType.CARD) {
+      throw new Error("К счёту привязывается только карта");
+    }
+    const funding = await getAccountForUser(input.userId, input.fundingAccountId);
+    if (funding.fundingAccountId) {
+      throw new Error("Нельзя привязать карту к другой привязанной карте");
+    }
+    assertSameCurrency(funding.currency, currency);
+    if (input.openingBalanceMinor !== 0n) {
+      throw new Error("Начальный баланс укажите на счёте, с которого списывается карта");
+    }
+    fundingAccountId = funding.id;
+  }
+
   const now = new Date();
+  const linked = Boolean(fundingAccountId);
 
   const account = await prisma.$transaction(async (tx) => {
     const created = await tx.account.create({
@@ -62,14 +92,14 @@ export async function createAccount(input: {
         name,
         type: input.type,
         currency,
-        accuracyStatus:
-          input.openingBalanceMinor === 0n
-            ? BalanceAccuracyStatus.UNKNOWN
-            : BalanceAccuracyStatus.VERIFIED,
+        fundingAccountId,
+        accuracyStatus: linked
+          ? BalanceAccuracyStatus.UNKNOWN
+          : BalanceAccuracyStatus.VERIFIED,
       },
     });
 
-    if (input.openingBalanceMinor !== 0n) {
+    if (!linked) {
       await tx.balanceSnapshot.create({
         data: {
           userId: input.userId,
@@ -86,7 +116,7 @@ export async function createAccount(input: {
     const settings = await tx.userSettings.findUnique({
       where: { userId: input.userId },
     });
-    if (settings && !settings.defaultAccountId) {
+    if (settings && !settings.defaultAccountId && !linked) {
       await tx.userSettings.update({
         where: { userId: input.userId },
         data: { defaultAccountId: created.id },
@@ -104,6 +134,7 @@ export async function createAccount(input: {
           type: input.type,
           currency,
           openingBalanceMinor: input.openingBalanceMinor.toString(),
+          fundingAccountId,
         },
       },
     });
@@ -111,52 +142,87 @@ export async function createAccount(input: {
     return created;
   });
 
-  return {
-    accountId: account.id,
-    name: account.name,
-    type: account.type,
-    currency: account.currency,
-    amountMinor: input.openingBalanceMinor,
-    accuracyStatus: account.accuracyStatus,
-  };
+  return computeAccountBalance(input.userId, account.id);
 }
 
 export async function computeAccountBalance(
   userId: string,
   accountId: string,
+  asOf: Date = new Date(),
 ): Promise<AccountBalanceView> {
-  const account = await getAccountForUser(userId, accountId);
+  const account = await prisma.account.findFirst({
+    where: { id: accountId, userId, isArchived: false },
+    include: { fundingAccount: { select: { name: true } } },
+  });
+  if (!account) throw new Error("Счёт не найден");
 
-  const [snapshot, entries] = await Promise.all([
-    prisma.balanceSnapshot.findFirst({
+  const [snapshots, entries, pending] = await Promise.all([
+    prisma.balanceSnapshot.findMany({
       where: { userId, accountId },
-      orderBy: { asOf: "desc" },
     }),
     prisma.ledgerEntry.findMany({
       where: { userId, accountId },
-      orderBy: { createdAt: "asc" },
-      select: { amountMinor: true, createdAt: true },
+      select: { amountMinor: true, effectiveAt: true, createdAt: true },
+    }),
+    prisma.transaction.findMany({
+      where: {
+        userId,
+        accountId,
+        status: "PENDING",
+        type: { in: ["EXPENSE", "INCOME", "REFUND"] },
+      },
+      select: { type: true, amountMinor: true, occurredAt: true },
     }),
   ]);
 
-  const computed = computeBalanceFromLedger(
-    snapshot
-      ? { amountMinor: snapshot.amountMinor, asOf: snapshot.asOf }
-      : null,
-    entries,
-    { discrepancy: account.accuracyStatus === "DISCREPANCY" },
-  );
-
-  // Keep stored status in sync when not discrepancy
-  if (
-    account.accuracyStatus !== "DISCREPANCY" &&
-    account.accuracyStatus !== computed.accuracyStatus
-  ) {
-    await prisma.account.update({
-      where: { id: accountId },
-      data: { accuracyStatus: computed.accuracyStatus },
-    });
+  if (account.fundingAccountId && entries.length === 0) {
+    return {
+      accountId: account.id,
+      name: account.name,
+      type: account.type,
+      currency: account.currency,
+      amountMinor: 0n,
+      pendingMinor: 0n,
+      availableMinor: 0n,
+      confirmedMinor: null,
+      confirmedAsOf: null,
+      accuracyStatus: account.accuracyStatus,
+      countsAsAsset: false,
+      linkedFundingName: account.fundingAccount?.name ?? null,
+    };
   }
+
+  const anchor = selectBalanceAnchor(snapshots, asOf);
+  const confirmed = selectConfirmedSnapshot(snapshots, asOf);
+  const computed = computeBalanceFromLedger(
+    anchor
+      ? {
+          amountMinor: anchor.amountMinor,
+          asOf: anchor.asOf,
+          source: anchor.source,
+          recordedAt: anchor.createdAt,
+        }
+      : null,
+    [
+      ...entries.map((entry) => ({
+        amountMinor: entry.amountMinor,
+        effectiveAt: entry.effectiveAt,
+        recordedAt: entry.createdAt,
+      })),
+      ...pending.map((transaction) => ({
+        amountMinor: signedLedgerAmount(transaction.type, transaction.amountMinor),
+        effectiveAt: transaction.occurredAt,
+        pending: true,
+      })),
+    ],
+    {
+      discrepancy: account.accuracyStatus === "DISCREPANCY",
+      asOf,
+      confirmed: confirmed
+        ? { amountMinor: confirmed.amountMinor, asOf: confirmed.asOf }
+        : null,
+    },
+  );
 
   return {
     accountId: account.id,
@@ -164,10 +230,16 @@ export async function computeAccountBalance(
     type: account.type,
     currency: account.currency,
     amountMinor: computed.amountMinor,
+    pendingMinor: computed.pendingMinor,
+    availableMinor: computed.availableMinor,
+    confirmedMinor: computed.confirmedMinor,
+    confirmedAsOf: computed.confirmedAsOf,
     accuracyStatus:
       account.accuracyStatus === "DISCREPANCY"
         ? "DISCREPANCY"
         : computed.accuracyStatus,
+    countsAsAsset: true,
+    linkedFundingName: null,
   };
 }
 
@@ -181,17 +253,7 @@ export async function listAccountBalances(userId: string): Promise<AccountBalanc
 }
 
 export function groupBalancesByCurrency(balances: AccountBalanceView[]) {
-  const map = new Map<string, { totalMinor: bigint; accounts: AccountBalanceView[] }>();
-  for (const b of balances) {
-    const existing = map.get(b.currency);
-    if (!existing) {
-      map.set(b.currency, { totalMinor: b.amountMinor, accounts: [b] });
-    } else {
-      existing.totalMinor += b.amountMinor;
-      existing.accounts.push(b);
-    }
-  }
-  return map;
+  return groupAssetBalances(balances);
 }
 
 export function parseAccountType(input: string): AccountType {
@@ -225,6 +287,7 @@ export async function resolveDefaultAccount(userId: string, currency?: string) {
         id: settings.defaultAccountId,
         userId,
         isArchived: false,
+        fundingAccountId: null,
         ...(currency ? { currency: currency.toUpperCase() } : {}),
       },
     });
@@ -235,10 +298,17 @@ export async function resolveDefaultAccount(userId: string, currency?: string) {
     where: {
       userId,
       isArchived: false,
+      fundingAccountId: null,
       ...(currency ? { currency: currency.toUpperCase() } : {}),
     },
     orderBy: { createdAt: "asc" },
   });
+}
+
+export async function resolvePostingAccount(userId: string, accountId: string) {
+  const selected = await getAccountForUser(userId, accountId);
+  if (!selected.fundingAccountId) return selected;
+  return getAccountForUser(userId, selected.fundingAccountId);
 }
 
 export function assertAccountCurrency(accountCurrency: string, currency: string): void {

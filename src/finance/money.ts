@@ -18,7 +18,7 @@ export function parseAmountToMinor(input: string | number, currency: string): bi
   const raw = String(input).trim().replace(/\s+/g, "").replace(",", ".");
 
   if (!/^-?\d+(\.\d+)?$/.test(raw)) {
-    throw new Error(`Invalid amount: ${input}`);
+    throw new Error("Не понял сумму. Пример: 12.50");
   }
 
   const negative = raw.startsWith("-");
@@ -26,7 +26,7 @@ export function parseAmountToMinor(input: string | number, currency: string): bi
   const [wholePart, fractionPart = ""] = unsigned.split(".");
 
   if (fractionPart.length > decimals) {
-    throw new Error(`Amount has too many decimal places for ${currency.toUpperCase()}`);
+    throw new Error(`Слишком много знаков после запятой для ${currency.toUpperCase()}`);
   }
 
   const paddedFraction = fractionPart.padEnd(decimals, "0");
@@ -98,7 +98,7 @@ export function currencySymbol(currency: string): string {
 
 export function assertSameCurrency(a: string, b: string): void {
   if (a.toUpperCase() !== b.toUpperCase()) {
-    throw new Error(`Currency mismatch: ${a} vs ${b}`);
+    throw new Error(`Валюты не совпадают: ${a.toUpperCase()} и ${b.toUpperCase()}`);
   }
 }
 

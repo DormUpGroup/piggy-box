@@ -30,6 +30,15 @@ describe("parseManualPhrase", () => {
     }
   });
 
+  it("parses a refund instead of income", () => {
+    const result = parseManualPhrase("Вернули 10 евро за обед", "EUR");
+    expect(result?.kind).toBe("refund");
+    if (result?.kind === "refund") {
+      expect(result.amountMinor).toBe(1000n);
+      expect(result.currency).toBe("EUR");
+    }
+  });
+
   it("returns null for unknown text", () => {
     expect(parseManualPhrase("привет", "EUR")).toBeNull();
   });

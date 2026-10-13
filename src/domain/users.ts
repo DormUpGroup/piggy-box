@@ -36,6 +36,14 @@ export async function ensureUser(
   });
 }
 
+export async function getUserTimezone(userId: string): Promise<string> {
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { timezone: true },
+  });
+  return user.timezone;
+}
+
 export async function getUserSettings(userId: string) {
   return prisma.userSettings.findUniqueOrThrow({
     where: { userId },

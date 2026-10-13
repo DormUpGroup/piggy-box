@@ -6,7 +6,10 @@ import type { BotContext } from "../middleware/auth.js";
 export async function handleTransactions(ctx: BotContext): Promise<void> {
   const items = await listRecentTransactions(ctx.dbUserId, 15);
   if (items.length === 0) {
-    await ctx.reply("Операций пока нет. Добавьте через «➕ Добавить».");
+    await ctx.reply(
+      "📋 <b>Операции</b>\n\nПока пусто.\nНажмите «➕ Добавить» или напишите: <code>Потратил 12 евро на обед</code>",
+      { parse_mode: "HTML" },
+    );
     return;
   }
 
@@ -23,7 +26,7 @@ export async function handleTransactions(ctx: BotContext): Promise<void> {
     const label = tx.merchantText ?? tx.type;
     const cat = tx.category ? `${tx.category.emoji} ` : "";
     lines.push(
-      `${sign} ${formatMinor(tx.amountMinor, tx.currency)} · ${cat}${escapeHtml(label)}`,
+      `${sign} ${formatMinor(tx.amountMinor, tx.currency, { html: true })} · ${cat}${escapeHtml(label)}`,
     );
     lines.push(`   ${escapeHtml(tx.account.name)} · ${tx.occurredAt.toISOString().slice(0, 10)}`);
   }

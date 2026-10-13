@@ -16,6 +16,13 @@ export type ParsedManualIntent =
       rawNote: string;
     }
   | {
+      kind: "refund";
+      amountMinor: bigint;
+      currency: string;
+      merchantText?: string;
+      rawNote: string;
+    }
+  | {
       kind: "transfer";
       amountMinor: bigint;
       currency: string;
@@ -84,8 +91,23 @@ export function parseManualPhrase(
     };
   }
 
-  // Income: получил / вернули / income
-  if (/(?:получил|получила|вернули|вернули|income|received|refund)/i.test(lower)) {
+  if (/(?:вернули|возврат|refund)/i.test(lower)) {
+    const amountMatch = trimmed.match(/(\d+(?:[.,]\d+)?)\s*([€$₪]|[A-Za-zА-Яа-я]+)?/);
+    if (!amountMatch) return null;
+    const currency = resolveCurrency(amountMatch[2], defaultCurrency);
+    const amountMinor = parseAmountToMinor(amountMatch[1]!, currency);
+    const merchant = extractMerchant(trimmed, amountMatch[0]!);
+    return {
+      kind: "refund",
+      amountMinor,
+      currency,
+      merchantText: merchant,
+      rawNote: trimmed,
+    };
+  }
+
+  // Income: получил / income
+  if (/(?:получил|получила|income|received)/i.test(lower)) {
     const amountMatch = trimmed.match(/(\d+(?:[.,]\d+)?)\s*([€$₪]|[A-Za-zА-Яа-я]+)?/);
     if (!amountMatch) return null;
     const currency = resolveCurrency(amountMatch[2], defaultCurrency);
@@ -136,7 +158,10 @@ export function parseManualPhrase(
 
 function extractMerchant(full: string, amountToken: string): string | undefined {
   let rest = full;
-  rest = rest.replace(/^(потратил[а]?|заплатил[а]?|получил[а]?|вернули|купил[а]?|spent|paid|received)\s+/i, "");
+  rest = rest.replace(
+    /^(потратил[а]?|заплатил[а]?|получил[а]?|вернули|возврат|купил[а]?|spent|paid|received|refund)\s+/i,
+    "",
+  );
   rest = rest.replace(amountToken, " ");
   rest = rest.replace(/\b(евро|euro|euros|eur|usd|долларов?|наличными|наличные|cash)\b/gi, " ");
   rest = rest.replace(/^(на|за|for|on)\s+/i, "");
