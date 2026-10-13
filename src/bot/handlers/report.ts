@@ -1,22 +1,24 @@
 import { buildSpendReport, resolvePeriod, type PeriodPreset } from "../../domain/reports.js";
-import { formatSpendReport } from "../formatters/messages.js";
+import { prisma } from "../../db/prisma.js";
+import { formatEmpty, formatSpendReport } from "../formatters/messages.js";
 import { reportPeriodKeyboard } from "../keyboards.js";
 import type { BotContext } from "../middleware/auth.js";
-import { prisma } from "../../db/prisma.js";
+import { answerLoading, showScreen } from "../ui/show.js";
 
 export async function handleReportMenu(ctx: BotContext): Promise<void> {
-  await ctx.reply("📊 За какой период показать расходы?", {
-    reply_markup: reportPeriodKeyboard(),
-  });
+  await answerLoading(ctx);
+  await showScreen(
+    ctx,
+    formatEmpty("Расходы", "Выберите период: сегодня, неделя или месяц."),
+    reportPeriodKeyboard(),
+  );
 }
 
 export async function handleReportPeriod(
   ctx: BotContext,
   preset: PeriodPreset,
 ): Promise<void> {
-  if (ctx.callbackQuery) {
-    await ctx.answerCallbackQuery();
-  }
+  await answerLoading(ctx, "Считаю…");
 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: ctx.dbUserId } });
   const period = resolvePeriod(preset, user.timezone);
@@ -27,7 +29,13 @@ export async function handleReportPeriod(
     periodLabel: period.label,
   });
 
-  for (const report of reports) {
-    await ctx.reply(formatSpendReport(report), { parse_mode: "HTML" });
+  const [first, ...rest] = reports;
+  if (!first) return;
+  await showScreen(ctx, formatSpendReport(first), reportPeriodKeyboard());
+  for (const report of rest) {
+    await ctx.reply(formatSpendReport(report), {
+      parse_mode: "HTML",
+      reply_markup: reportPeriodKeyboard(),
+    });
   }
 }

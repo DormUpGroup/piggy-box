@@ -7,24 +7,36 @@ import {
 } from "../../domain/reconciliation.js";
 import { parseAmountToMinor } from "../../finance/money.js";
 import { parseUserDateTime } from "../../finance/time.js";
-import { formatReconciliation, formatTransactionNotice } from "../formatters/messages.js";
+import {
+  escapeHtml,
+  formatEmpty,
+  formatError,
+  formatPrompt,
+  formatReconciliation,
+  formatSuccess,
+  formatTransactionNotice,
+} from "../formatters/messages.js";
 import {
   accountsSelectKeyboard,
   reconcileConfirmKeyboard,
 } from "../keyboards.js";
 import { clearWizard, getSession, startWizard } from "../session.js";
 import type { BotContext } from "../middleware/auth.js";
+import { answerLoading, showScreen } from "../ui/show.js";
 
 export async function handleReconcileMenu(ctx: BotContext): Promise<void> {
+  await answerLoading(ctx);
   const accounts = (await listAccounts(ctx.dbUserId)).filter((account) => !account.fundingAccountId);
   if (accounts.length === 0) {
-    await ctx.reply("Сначала создайте счёт (/accounts)");
+    await showScreen(ctx, formatEmpty("Сверка", "Сначала создайте счёт в «💳 Счета»."));
     return;
   }
   startWizard(ctx.telegramUserId, "reconcile", "account");
-  await ctx.reply("Какой счёт сверить?", {
-    reply_markup: accountsSelectKeyboard(accounts, "recon_acc"),
-  });
+  await showScreen(
+    ctx,
+    formatPrompt("Какой счёт"),
+    accountsSelectKeyboard(accounts, "recon_acc"),
+  );
 }
 
 export async function handleReconcileAccountCallback(
@@ -40,9 +52,12 @@ export async function handleReconcileAccountCallback(
   session.wizard.data.accountId = accountId;
   session.wizard.step = "actual";
   const account = (await listAccounts(ctx.dbUserId)).find((a) => a.id === accountId);
-  await ctx.reply(
-    `Фактический баланс счета <b>${account?.name ?? ""}</b> (${account?.currency ?? ""})?\nНапример: <code>819.20</code>`,
-    { parse_mode: "HTML" },
+  await showScreen(
+    ctx,
+    formatPrompt(
+      "Фактический остаток",
+      `${escapeHtml(account?.name ?? "Счёт")} · ${escapeHtml(account?.currency ?? "")}\nНапример: <code>819.20</code>`,
+    ),
   );
 }
 
@@ -65,7 +80,10 @@ export async function handleReconcileWizardText(
       wizard.data.actualMinor = actualMinor.toString();
       wizard.step = "asof";
       await ctx.reply(
-        "На какой момент этот остаток?\n<code>13.10.2026 18:30</code> или «-» для текущего времени",
+        formatPrompt(
+          "На какой момент",
+          "<code>13.10.2026 18:30</code> или «-» для текущего времени",
+        ),
         { parse_mode: "HTML" },
       );
       return true;
@@ -102,7 +120,9 @@ export async function handleReconcileWizardText(
       });
     }
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Ошибка сверки");
+    await ctx.reply(formatError(error instanceof Error ? error.message : "Ошибка сверки"), {
+      parse_mode: "HTML",
+    });
   }
   return true;
 }
@@ -117,8 +137,9 @@ export async function handleReconcileConfirm(
       userId: ctx.dbUserId,
       reconciliationId,
     });
-    await ctx.reply(
-      formatTransactionNotice({
+    await showScreen(
+      ctx,
+      `${formatTransactionNotice({
         merchant: "Корректировка баланса",
         amountMinor: result.reconciliation.deltaMinor,
         currency: result.account.currency,
@@ -127,11 +148,11 @@ export async function handleReconcileConfirm(
         accountType: result.account.type,
         balanceMinor: result.balance.amountMinor,
         balanceStatus: result.balance.accuracyStatus,
-      }) + "\n\n✅ Сверка завершена.",
-      { parse_mode: "HTML" },
+        confirmedMinor: result.balance.confirmedMinor,
+      })}\n\n${formatSuccess("Сверка завершена")}`,
     );
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Ошибка корректировки");
+    await showScreen(ctx, formatError(error instanceof Error ? error.message : "Ошибка корректировки"));
   }
 }
 
@@ -141,5 +162,8 @@ export async function handleReconcileDismiss(
 ): Promise<void> {
   await ctx.answerCallbackQuery();
   await dismissReconciliation(ctx.dbUserId, reconciliationId);
-  await ctx.reply("Сверка отменена. Расхождение сохранено в статусе счёта.");
+  await showScreen(
+    ctx,
+    formatSuccess("Расхождение оставлено", "Прошлые проводки не изменены. Статус счёта сохранён."),
+  );
 }

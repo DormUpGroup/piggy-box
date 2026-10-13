@@ -14,7 +14,14 @@ import { createTransfer } from "../../domain/transfers.js";
 import { parseManualPhrase } from "../../finance/nl-parse.js";
 import { formatMinor, parseAmountToMinor } from "../../finance/money.js";
 import { getEnv } from "../../config/env.js";
-import { escapeHtml, formatTransactionNotice } from "../formatters/messages.js";
+import {
+  escapeHtml,
+  formatEmpty,
+  formatError,
+  formatPrompt,
+  formatTransactionNotice,
+  formatTransferResult,
+} from "../formatters/messages.js";
 import {
   addTypeKeyboard,
   accountsSelectKeyboard,
@@ -25,9 +32,11 @@ import {
 import { clearWizard, getSession, startWizard } from "../session.js";
 import type { BotContext } from "../middleware/auth.js";
 import { getUserSettings } from "../../domain/users.js";
+import { answerLoading, showScreen } from "../ui/show.js";
 
 export async function handleAddMenu(ctx: BotContext): Promise<void> {
-  await ctx.reply("Что добавить?", { reply_markup: addTypeKeyboard() });
+  await answerLoading(ctx);
+  await showScreen(ctx, formatPrompt("Новая операция"), addTypeKeyboard());
 }
 
 export async function handleAddTypeCallback(
@@ -38,28 +47,31 @@ export async function handleAddTypeCallback(
   if (kind === "transfer") {
     const accounts = (await listAccounts(ctx.dbUserId)).filter((account) => !account.fundingAccountId);
     if (accounts.length < 2) {
-      await ctx.reply("Для перевода нужно минимум 2 счёта.");
+      await showScreen(ctx, formatError("Для перевода нужно минимум 2 счёта."));
       return;
     }
     startWizard(ctx.telegramUserId, "add_transfer", "from");
-    await ctx.reply("С какого счёта перевести?", {
-      reply_markup: accountsSelectKeyboard(accounts, "xfer_from"),
-    });
+    await showScreen(
+      ctx,
+      formatPrompt("Откуда"),
+      accountsSelectKeyboard(accounts, "xfer_from"),
+    );
     return;
   }
 
   if (kind === "refund") {
     startWizard(ctx.telegramUserId, "add_refund", "amount");
-    await ctx.reply("Сумма возврата?\nНапример: <code>10.00</code>", { parse_mode: "HTML" });
+    await showScreen(ctx, formatPrompt("Сумма возврата", "Например: <code>10.00</code>"));
     return;
   }
 
   startWizard(ctx.telegramUserId, kind === "expense" ? "add_expense" : "add_income", "amount");
-  await ctx.reply(
-    kind === "expense"
-      ? "Сумма расхода?\nНапример: <code>24.80</code>"
-      : "Сумма дохода?\nНапример: <code>150</code>",
-    { parse_mode: "HTML" },
+  await showScreen(
+    ctx,
+    formatPrompt(
+      kind === "expense" ? "Сумма расхода" : "Сумма дохода",
+      kind === "expense" ? "Например: <code>24.80</code>" : "Например: <code>150</code>",
+    ),
   );
 }
 
@@ -98,12 +110,16 @@ async function handleExpenseIncomeWizard(
       wizard.data.currency = currency;
       wizard.step = "merchant";
       await ctx.reply(
-        isExpense
-          ? "На что потратили? (магазин / описание)\nИли «-» чтобы пропустить"
-          : "Откуда доход / описание?\nИли «-» чтобы пропустить",
+        formatPrompt(
+          isExpense ? "Описание" : "Источник",
+          isExpense ? "Магазин или «-», чтобы пропустить." : "Откуда доход или «-», чтобы пропустить.",
+        ),
+        { parse_mode: "HTML" },
       );
     } catch (error) {
-      await ctx.reply(error instanceof Error ? error.message : "Неверная сумма");
+      await ctx.reply(formatError(error instanceof Error ? error.message : "Неверная сумма"), {
+        parse_mode: "HTML",
+      });
     }
     return true;
   }
@@ -112,13 +128,16 @@ async function handleExpenseIncomeWizard(
     wizard.data.merchant = text === "-" ? "" : text.trim();
     wizard.step = "category_hint";
     await ctx.reply(
-      "Категория? Например: продукты, кафе, транспорт\nИли «-» чтобы пропустить",
+      formatPrompt("Категория", "Например: продукты, кафе, транспорт. Или «-», чтобы пропустить."),
+      { parse_mode: "HTML" },
     );
     return true;
   }
 
   if (wizard.step === "confirm") {
-    await ctx.reply("Нажмите «Записать» или «Отмена».");
+    await ctx.reply(formatPrompt("Подтверждение", "Нажмите «Записать» или «Отмена»."), {
+      parse_mode: "HTML",
+    });
     return true;
   }
 
@@ -126,7 +145,9 @@ async function handleExpenseIncomeWizard(
     if (text !== "-") {
       const cat = await findCategoryByHint(ctx.dbUserId, text);
       if (!cat) {
-        await ctx.reply("Категория не найдена. Попробуйте ещё раз или «-»");
+        await ctx.reply(formatError("Категория не найдена. Попробуйте ещё раз или «-»."), {
+          parse_mode: "HTML",
+        });
         return true;
       }
       wizard.data.categoryId = cat.id;
@@ -138,12 +159,12 @@ async function handleExpenseIncomeWizard(
     const amount = formatMinor(BigInt(wizard.data.amountMinor!), wizard.data.currency!, { html: true });
     await ctx.reply(
       [
-        isExpense ? "➖ <b>Записать расход?</b>" : "➕ <b>Записать доход?</b>",
+        isExpense ? "<b>Записать расход?</b>" : "<b>Записать доход?</b>",
         "",
         amount,
         wizard.data.merchant ? escapeHtml(wizard.data.merchant) : "Без описания",
         wizard.data.categoryName
-          ? `${wizard.data.categoryEmoji ?? ""} ${escapeHtml(wizard.data.categoryName)}`
+          ? `${wizard.data.categoryEmoji ?? "📂"} ${escapeHtml(wizard.data.categoryName)}`
           : "Категория позже",
       ].join("\n"),
       { parse_mode: "HTML", reply_markup: confirmPostKeyboard() },
@@ -173,7 +194,18 @@ export async function handleAddConfirm(ctx: BotContext): Promise<void> {
     });
     clearWizard(ctx.telegramUserId);
     const categories = await listCategories(ctx.dbUserId);
-    await ctx.reply(
+    const markup = wizard.data.categoryId
+      ? undefined
+      : categoriesKeyboard(
+          categories.slice(0, 12).map((category) => ({
+            id: category.id,
+            emoji: category.emoji,
+            name: category.name,
+          })),
+          result.transaction.id,
+        );
+    await showScreen(
+      ctx,
       formatTransactionNotice({
         merchant: result.transaction.merchantText ?? undefined,
         amountMinor: result.transaction.amountMinor,
@@ -187,22 +219,13 @@ export async function handleAddConfirm(ctx: BotContext): Promise<void> {
         balanceStatus: result.balance.accuracyStatus,
         confirmedMinor: result.balance.confirmedMinor,
       }),
-      {
-        parse_mode: "HTML",
-        reply_markup: wizard.data.categoryId
-          ? undefined
-          : categoriesKeyboard(
-              categories.slice(0, 12).map((category) => ({
-                id: category.id,
-                emoji: category.emoji,
-                name: category.name,
-              })),
-              result.transaction.id,
-            ),
-      },
+      markup,
     );
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Не удалось записать операцию");
+    await showScreen(
+      ctx,
+      formatError(error instanceof Error ? error.message : "Не удалось записать операцию"),
+    );
   }
 }
 
@@ -226,19 +249,20 @@ async function handleTransferWizard(ctx: BotContext, text: string): Promise<bool
     });
     clearWizard(ctx.telegramUserId);
     await ctx.reply(
-      [
-        "💸 <b>Перевод</b>",
-        "",
-        formatMinor(amountMinor, from.currency, { html: true }),
-        `${result.from.name} → ${result.to.name}`,
-        "",
-        `Остаток ${result.from.name}: ${formatMinor(result.fromBalance.amountMinor, result.from.currency)}`,
-        `Остаток ${result.to.name}: ${formatMinor(result.toBalance.amountMinor, result.to.currency)}`,
-      ].join("\n"),
+      formatTransferResult({
+        amountMinor,
+        currency: from.currency,
+        fromName: result.from.name,
+        toName: result.to.name,
+        fromMinor: result.fromBalance.amountMinor,
+        toMinor: result.toBalance.amountMinor,
+      }),
       { parse_mode: "HTML" },
     );
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Ошибка перевода");
+    await ctx.reply(formatError(error instanceof Error ? error.message : "Ошибка перевода"), {
+      parse_mode: "HTML",
+    });
   }
   return true;
 }
@@ -253,9 +277,13 @@ async function handleRefundWizard(ctx: BotContext, text: string): Promise<boolea
       wizard.data.amountMinor = parseAmountToMinor(text, currency).toString();
       wizard.data.currency = currency;
       wizard.step = "merchant";
-      await ctx.reply("Откуда возврат?\nИли «-» чтобы пропустить");
+      await ctx.reply(formatPrompt("Откуда возврат", "Или «-», чтобы пропустить."), {
+        parse_mode: "HTML",
+      });
     } catch (error) {
-      await ctx.reply(error instanceof Error ? error.message : "Неверная сумма");
+      await ctx.reply(formatError(error instanceof Error ? error.message : "Неверная сумма"), {
+        parse_mode: "HTML",
+      });
     }
     return true;
   }
@@ -271,10 +299,14 @@ async function handleRefundWizard(ctx: BotContext, text: string): Promise<boolea
     });
     if (expenses.length === 0) {
       clearWizard(ctx.telegramUserId);
-      await ctx.reply("Нет проведённого расхода, к которому можно привязать возврат.");
+      await ctx.reply(
+        formatEmpty("Возврат", "Нет проведённого расхода, к которому можно привязать возврат."),
+        { parse_mode: "HTML" },
+      );
       return true;
     }
-    await ctx.reply("Какой расход возвращаем?", {
+    await ctx.reply(formatPrompt("Какой расход"), {
+      parse_mode: "HTML",
       reply_markup: refundTargetKeyboard(
         expenses.map((expense) => ({
           id: expense.id,
@@ -286,7 +318,7 @@ async function handleRefundWizard(ctx: BotContext, text: string): Promise<boolea
   }
 
   if (wizard.step === "target") {
-    await ctx.reply("Выберите расход кнопкой.");
+    await ctx.reply(formatPrompt("Какой расход", "Выберите его кнопкой."), { parse_mode: "HTML" });
     return true;
   }
 
@@ -313,7 +345,8 @@ export async function handleRefundTargetCallback(
       relatedTransactionId: transactionId,
     });
     clearWizard(ctx.telegramUserId);
-    await ctx.reply(
+    await showScreen(
+      ctx,
       formatTransactionNotice({
         merchant: result.transaction.merchantText ?? "Возврат",
         amountMinor: result.transaction.amountMinor,
@@ -323,11 +356,11 @@ export async function handleRefundTargetCallback(
         accountType: result.account.type,
         balanceMinor: result.balance.amountMinor,
         balanceStatus: result.balance.accuracyStatus,
+        confirmedMinor: result.balance.confirmedMinor,
       }),
-      { parse_mode: "HTML" },
     );
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Ошибка возврата");
+    await showScreen(ctx, formatError(error instanceof Error ? error.message : "Ошибка возврата"));
   }
 }
 
@@ -349,15 +382,17 @@ export async function handleTransferAccountCallback(
     const accounts = (await listAccounts(ctx.dbUserId)).filter(
       (account) => account.id !== accountId && !account.fundingAccountId,
     );
-    await ctx.reply("На какой счёт?", {
-      reply_markup: accountsSelectKeyboard(accounts, "xfer_to"),
-    });
+    await showScreen(
+      ctx,
+      formatPrompt("Куда"),
+      accountsSelectKeyboard(accounts, "xfer_to"),
+    );
     return;
   }
 
   session.wizard.data.toId = accountId;
   session.wizard.step = "amount";
-  await ctx.reply("Сумма перевода?");
+  await showScreen(ctx, formatPrompt("Сумма перевода", "Например: <code>200</code>"));
 }
 
 export async function tryHandleNaturalLanguage(
@@ -372,11 +407,17 @@ export async function tryHandleNaturalLanguage(
     if (parsed.kind === "refund") {
       const target = await resolveRefundTarget(ctx.dbUserId, parsed.amountMinor, parsed.currency);
       if (target.kind === "none") {
-        await ctx.reply("Не нашёл проведённый расход на эту сумму. Выберите его в «Добавить → Возврат».");
+        await ctx.reply(
+          formatEmpty("Возврат", "Не нашёл расход на эту сумму. Откройте «➕ Добавить» → Возврат."),
+          { parse_mode: "HTML" },
+        );
         return true;
       }
       if (target.kind === "many") {
-        await ctx.reply("Несколько расходов на эту сумму. Выберите нужный в «Добавить → Возврат».");
+        await ctx.reply(
+          formatEmpty("Возврат", "Несколько расходов на эту сумму. Выберите нужный в «➕ Добавить» → Возврат."),
+          { parse_mode: "HTML" },
+        );
         return true;
       }
       const result = await createExpenseOrIncome({
@@ -398,6 +439,7 @@ export async function tryHandleNaturalLanguage(
           accountType: result.account.type,
           balanceMinor: result.balance.amountMinor,
           balanceStatus: result.balance.accuracyStatus,
+          confirmedMinor: result.balance.confirmedMinor,
         }),
         { parse_mode: "HTML" },
       );
@@ -407,7 +449,9 @@ export async function tryHandleNaturalLanguage(
     if (parsed.kind === "expense" || parsed.kind === "income") {
       let account = await resolveDefaultAccount(ctx.dbUserId, parsed.currency);
       if (!account) {
-        await ctx.reply("Сначала создайте счёт (/accounts)");
+        await ctx.reply(formatEmpty("Нет счёта", "Сначала создайте его в «💳 Счета»."), {
+          parse_mode: "HTML",
+        });
         return true;
       }
 
@@ -442,6 +486,7 @@ export async function tryHandleNaturalLanguage(
           accountType: account.type,
           balanceMinor: result.balance.amountMinor,
           balanceStatus: result.balance.accuracyStatus,
+          confirmedMinor: result.balance.confirmedMinor,
         }),
         { parse_mode: "HTML" },
       );
@@ -450,13 +495,18 @@ export async function tryHandleNaturalLanguage(
 
     if (parsed.kind === "transfer") {
       if (!parsed.fromHint || !parsed.toHint) {
-        await ctx.reply("Укажите счета: «Перевёл 200 евро с Revolut на Cash»");
+        await ctx.reply(
+          formatEmpty("Перевод", "Укажите счета: Перевёл 200 евро с Revolut на Cash"),
+          { parse_mode: "HTML" },
+        );
         return true;
       }
       const from = await findAccountByNameHint(ctx.dbUserId, parsed.fromHint);
       const to = await findAccountByNameHint(ctx.dbUserId, parsed.toHint);
       if (!from || !to) {
-        await ctx.reply("Не нашёл один из счетов. Проверьте /accounts");
+        await ctx.reply(formatEmpty("Перевод", "Не нашёл один из счетов. Проверьте «💳 Счета»."), {
+          parse_mode: "HTML",
+        });
         return true;
       }
       const result = await createTransfer({
@@ -467,18 +517,23 @@ export async function tryHandleNaturalLanguage(
         notes: parsed.rawNote,
       });
       await ctx.reply(
-        [
-          "💸 <b>Перевод</b>",
-          "",
-          formatMinor(parsed.amountMinor, parsed.currency, { html: true }),
-          `${result.from.name} → ${result.to.name}`,
-        ].join("\n"),
+        formatTransferResult({
+          amountMinor: parsed.amountMinor,
+          currency: parsed.currency,
+          fromName: result.from.name,
+          toName: result.to.name,
+          fromMinor: result.fromBalance.amountMinor,
+          toMinor: result.toBalance.amountMinor,
+        }),
         { parse_mode: "HTML" },
       );
       return true;
     }
   } catch (error) {
-    await ctx.reply(error instanceof Error ? error.message : "Не удалось распознать операцию");
+    await ctx.reply(
+      formatError(error instanceof Error ? error.message : "Не удалось распознать операцию"),
+      { parse_mode: "HTML" },
+    );
     return true;
   }
 

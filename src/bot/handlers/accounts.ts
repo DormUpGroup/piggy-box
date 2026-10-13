@@ -5,6 +5,9 @@ import { getEnv } from "../../config/env.js";
 import {
   formatAccountsList,
   formatBalanceMessage,
+  formatError,
+  formatPrompt,
+  formatSuccess,
 } from "../formatters/messages.js";
 import {
   accountTypeKeyboard,
@@ -13,20 +16,18 @@ import {
 } from "../keyboards.js";
 import { clearWizard, getSession, startWizard } from "../session.js";
 import type { BotContext } from "../middleware/auth.js";
+import { answerLoading, showScreen } from "../ui/show.js";
 
 export async function handleAccounts(ctx: BotContext): Promise<void> {
+  await answerLoading(ctx);
   const balances = await listAccountBalances(ctx.dbUserId);
-  await ctx.reply(formatAccountsList(balances), {
-    parse_mode: "HTML",
-    reply_markup: accountsActionsKeyboard(),
-  });
+  await showScreen(ctx, formatAccountsList(balances), accountsActionsKeyboard());
 }
 
 export async function handleAccountCreateStart(ctx: BotContext): Promise<void> {
+  await answerLoading(ctx);
   startWizard(ctx.telegramUserId, "create_account", "name");
-  await ctx.reply("Как назвать счёт?\nНапример: <code>Crédit Agricole</code>", {
-    parse_mode: "HTML",
-  });
+  await showScreen(ctx, formatPrompt("Название счёта", "Например: <code>Crédit Agricole</code>"));
 }
 
 export async function handleAccountWizardText(
@@ -40,7 +41,8 @@ export async function handleAccountWizardText(
   if (wizard.step === "name") {
     wizard.data.name = text.trim();
     wizard.step = "type";
-    await ctx.reply("Выберите тип счёта:", {
+    await ctx.reply(formatPrompt("Тип счёта"), {
+      parse_mode: "HTML",
       reply_markup: accountTypeKeyboard(),
     });
     return true;
@@ -49,13 +51,13 @@ export async function handleAccountWizardText(
   if (wizard.step === "currency") {
     const currency = text.trim().toUpperCase() || getEnv().DEFAULT_CURRENCY;
     if (!/^[A-Z]{3}$/.test(currency)) {
-      await ctx.reply("Валюта — три буквы, например EUR");
+      await ctx.reply(formatError("Валюта — три буквы, например EUR"), { parse_mode: "HTML" });
       return true;
     }
     wizard.data.currency = currency;
     wizard.step = "opening";
     await ctx.reply(
-      `Начальный баланс в ${currency}?\nНапример: <code>834.20</code> или <code>0</code>`,
+      formatPrompt(`Начальный баланс, ${currency}`, "Например: <code>834.20</code> или <code>0</code>"),
       { parse_mode: "HTML" },
     );
     return true;
@@ -79,11 +81,13 @@ export async function handleAccountWizardText(
       clearWizard(ctx.telegramUserId);
       const balances = await listAccountBalances(ctx.dbUserId);
       await ctx.reply(
-        `✅ Счёт <b>${created.name}</b> создан.\n\n${formatBalanceMessage(balances)}`,
+        `${formatSuccess("Счёт создан", created.name)}\n\n${formatBalanceMessage(balances)}`,
         { parse_mode: "HTML" },
       );
     } catch (error) {
-      await ctx.reply(error instanceof Error ? error.message : "Ошибка создания счёта");
+      await ctx.reply(formatError(error instanceof Error ? error.message : "Ошибка создания счёта"), {
+        parse_mode: "HTML",
+      });
     }
     return true;
   }
@@ -111,16 +115,21 @@ export async function handleAccountTypeCallback(
     if (fundable.length > 0) {
       session.wizard.step = "funding";
       await ctx.reply(
-        "К какому счёту привязать карту? Списания пойдут на него и не задвоят баланс.",
-        { reply_markup: fundingAccountKeyboard(fundable) },
+        formatPrompt("Счёт карты", "Списания пойдут на него и не задвоят баланс."),
+        { parse_mode: "HTML", reply_markup: fundingAccountKeyboard(fundable) },
       );
       return;
     }
   }
 
   session.wizard.step = "currency";
+  await askCurrency(ctx);
+}
+
+async function askCurrency(ctx: BotContext): Promise<void> {
+  const currency = getEnv().DEFAULT_CURRENCY;
   await ctx.reply(
-    `Валюта? По умолчанию <code>${getEnv().DEFAULT_CURRENCY}</code>\nОтправьте код (EUR, USD, ILS) или «${getEnv().DEFAULT_CURRENCY}»`,
+    formatPrompt("Валюта", `По умолчанию <code>${currency}</code>. Код: EUR, USD или ILS.`),
     { parse_mode: "HTML" },
   );
 }
@@ -141,8 +150,5 @@ export async function handleFundingCallback(
     delete session.wizard.data.fundingAccountId;
   }
   session.wizard.step = "currency";
-  await ctx.reply(
-    `Валюта? По умолчанию <code>${getEnv().DEFAULT_CURRENCY}</code>\nОтправьте код (EUR, USD, ILS) или «${getEnv().DEFAULT_CURRENCY}»`,
-    { parse_mode: "HTML" },
-  );
+  await askCurrency(ctx);
 }

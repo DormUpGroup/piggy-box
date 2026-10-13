@@ -3,7 +3,13 @@ import type { AccountType } from "@prisma/client";
 import { getEnv } from "../config/env.js";
 import { authMiddleware, type BotContext } from "./middleware/auth.js";
 import { MAIN_MENU, mainMenuKeyboard } from "./keyboards.js";
-import { formatHelp } from "./formatters/messages.js";
+import {
+  formatCancelled,
+  formatError,
+  formatHelp,
+  formatStart,
+  formatUnknownInput,
+} from "./formatters/messages.js";
 import { clearWizard, parseAccountTypeCallback } from "./session.js";
 import { handleBalance } from "./handlers/balance.js";
 import {
@@ -32,6 +38,7 @@ import {
 } from "./handlers/reconcile.js";
 import { handleCategoryCallback, handleTransactions } from "./handlers/transactions.js";
 import { handleSettings, tryHandleSettingsText } from "./handlers/settings.js";
+import { handleReviewBind, handleReviewPick, handleSources } from "./handlers/sources.js";
 
 export function createBot(): Bot<BotContext> {
   const env = getEnv();
@@ -40,17 +47,7 @@ export function createBot(): Bot<BotContext> {
   bot.use(authMiddleware());
 
   bot.command("start", async (ctx) => {
-    await ctx.reply(
-      [
-        "🐷 <b>Piggy Box</b>",
-        "",
-        "Личный учёт денег.",
-        "Сначала создайте счёт, потом добавляйте операции.",
-        "",
-        "Начните с «💳 Счета».",
-      ].join("\n"),
-      { parse_mode: "HTML", reply_markup: mainMenuKeyboard() },
-    );
+    await ctx.reply(formatStart(), { parse_mode: "HTML", reply_markup: mainMenuKeyboard() });
   });
 
   bot.command("help", async (ctx) => {
@@ -64,6 +61,7 @@ export function createBot(): Bot<BotContext> {
   bot.command("report", (ctx) => handleReportMenu(ctx));
   bot.command("reconcile", (ctx) => handleReconcileMenu(ctx));
   bot.command("settings", (ctx) => handleSettings(ctx));
+  bot.command("sources", (ctx) => handleSources(ctx));
 
   bot.hears(MAIN_MENU.BALANCE, (ctx) => handleBalance(ctx));
   bot.hears(MAIN_MENU.ACCOUNTS, (ctx) => handleAccounts(ctx));
@@ -72,15 +70,15 @@ export function createBot(): Bot<BotContext> {
   bot.hears(MAIN_MENU.RECONCILE, (ctx) => handleReconcileMenu(ctx));
   bot.hears(MAIN_MENU.SETTINGS, (ctx) => handleSettings(ctx));
 
-  bot.callbackQuery("account:create", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await handleAccountCreateStart(ctx);
-  });
-
-  bot.callbackQuery("account:refresh", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await handleAccounts(ctx);
-  });
+  bot.callbackQuery("account:create", (ctx) => handleAccountCreateStart(ctx));
+  bot.callbackQuery("account:refresh", (ctx) => handleAccounts(ctx));
+  bot.callbackQuery("bal:refresh", (ctx) => handleBalance(ctx));
+  bot.callbackQuery("nav:balance", (ctx) => handleBalance(ctx));
+  bot.callbackQuery("nav:report", (ctx) => handleReportMenu(ctx));
+  bot.callbackQuery("nav:accounts", (ctx) => handleAccounts(ctx));
+  bot.callbackQuery("nav:add", (ctx) => handleAddMenu(ctx));
+  bot.callbackQuery("nav:tx", (ctx) => handleTransactions(ctx));
+  bot.callbackQuery("nav:reconcile", (ctx) => handleReconcileMenu(ctx));
 
   bot.callbackQuery(/^atype:/, async (ctx) => {
     const type = parseAccountTypeCallback(ctx.callbackQuery.data);
@@ -132,6 +130,14 @@ export function createBot(): Bot<BotContext> {
     await handleReconcileDismiss(ctx, ctx.match![1]!);
   });
 
+  bot.callbackQuery(/^srce:(.+)$/, async (ctx) => {
+    await handleReviewPick(ctx, ctx.match![1]!);
+  });
+
+  bot.callbackQuery(/^srca:(.+)$/, async (ctx) => {
+    await handleReviewBind(ctx, ctx.match![1]!);
+  });
+
   bot.callbackQuery(/^cat:([^:]+):(.+)$/, async (ctx) => {
     await handleCategoryCallback(ctx, ctx.match![1]!, ctx.match![2]!);
   });
@@ -139,7 +145,9 @@ export function createBot(): Bot<BotContext> {
   bot.callbackQuery("cancel", async (ctx) => {
     clearWizard(ctx.telegramUserId);
     await ctx.answerCallbackQuery({ text: "Отменено" });
-    await ctx.reply("Отменено.");
+    await ctx.editMessageText(formatCancelled(), { parse_mode: "HTML" }).catch(async () => {
+      await ctx.reply(formatCancelled(), { parse_mode: "HTML" });
+    });
   });
 
   bot.on("message:text", async (ctx) => {
@@ -152,16 +160,15 @@ export function createBot(): Bot<BotContext> {
     if (await tryHandleSettingsText(ctx, text)) return;
     if (await tryHandleNaturalLanguage(ctx, text)) return;
 
-    await ctx.reply(
-      "Не понял. Используйте меню или пример:\n<code>Потратил 12 евро на обед</code>\n\n/help — справка",
-      { parse_mode: "HTML" },
-    );
+    await ctx.reply(formatUnknownInput(), { parse_mode: "HTML" });
   });
 
   bot.catch(async (err) => {
     console.error("Bot error:", err.error);
     try {
-      await err.ctx.reply("Не получилось выполнить команду. Попробуйте ещё раз или откройте /help.");
+      await err.ctx.reply(formatError("Попробуйте ещё раз или откройте /help."), {
+        parse_mode: "HTML",
+      });
     } catch {
       // The chat may already be gone.
     }

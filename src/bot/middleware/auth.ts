@@ -1,6 +1,7 @@
 import type { Context, MiddlewareFn } from "grammy";
 import { getEnv } from "../../config/env.js";
 import { ensureUser } from "../../domain/users.js";
+import { formatAccessDenied } from "../formatters/messages.js";
 
 export type BotContext = Context & {
   dbUserId: string;
@@ -16,7 +17,7 @@ export function authMiddleware(): MiddlewareFn<BotContext> {
 
     const telegramId = BigInt(from.id);
     if (!allowed.has(telegramId.toString())) {
-      await ctx.reply("⛔ Доступ запрещён. Этот бот персональный.");
+      await ctx.reply(formatAccessDenied(), { parse_mode: "HTML" });
       return;
     }
 

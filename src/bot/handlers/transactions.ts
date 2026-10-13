@@ -1,37 +1,35 @@
 import { listRecentTransactions, updateTransactionCategory } from "../../domain/transactions.js";
-import { escapeHtml } from "../formatters/messages.js";
-import { formatMinor } from "../../finance/money.js";
+import { getUserTimezone } from "../../domain/users.js";
+import { formatSuccess, formatTransactionLine, formatTransactionList } from "../formatters/messages.js";
+import { transactionsKeyboard } from "../keyboards.js";
 import type { BotContext } from "../middleware/auth.js";
+import { answerLoading, showScreen } from "../ui/show.js";
 
 export async function handleTransactions(ctx: BotContext): Promise<void> {
-  const items = await listRecentTransactions(ctx.dbUserId, 15);
+  await answerLoading(ctx);
+  const [items, timeZone] = await Promise.all([
+    listRecentTransactions(ctx.dbUserId, 12),
+    getUserTimezone(ctx.dbUserId),
+  ]);
   if (items.length === 0) {
-    await ctx.reply(
-      "📋 <b>Операции</b>\n\nПока пусто.\nНажмите «➕ Добавить» или напишите: <code>Потратил 12 евро на обед</code>",
-      { parse_mode: "HTML" },
-    );
+    await showScreen(ctx, formatTransactionList([], true), transactionsKeyboard());
     return;
   }
 
-  const lines = ["📋 <b>Последние операции</b>", ""];
-  for (const tx of items) {
-    const sign =
-      tx.type === "EXPENSE" || (tx.type === "TRANSFER" && !tx.counterpartyAccountId)
-        ? "−"
-        : tx.type === "INCOME" || tx.type === "REFUND"
-          ? "+"
-          : tx.type === "TRANSFER"
-            ? "↔"
-            : "±";
-    const label = tx.merchantText ?? tx.type;
-    const cat = tx.category ? `${tx.category.emoji} ` : "";
-    lines.push(
-      `${sign} ${formatMinor(tx.amountMinor, tx.currency, { html: true })} · ${cat}${escapeHtml(label)}`,
-    );
-    lines.push(`   ${escapeHtml(tx.account.name)} · ${tx.occurredAt.toISOString().slice(0, 10)}`);
-  }
-
-  await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
+  const lines = items.map((tx) =>
+    formatTransactionLine({
+      type: tx.type,
+      amountMinor: tx.amountMinor,
+      currency: tx.currency,
+      merchant: tx.merchantText,
+      categoryName: tx.category?.name,
+      categoryEmoji: tx.category?.emoji,
+      accountName: tx.account.name,
+      occurredAt: tx.occurredAt,
+      timeZone,
+    }),
+  );
+  await showScreen(ctx, formatTransactionList(lines), transactionsKeyboard());
 }
 
 export async function handleCategoryCallback(
@@ -39,9 +37,8 @@ export async function handleCategoryCallback(
   transactionId: string,
   categoryId: string,
 ): Promise<void> {
-  await ctx.answerCallbackQuery({ text: "Категория сохранена" });
+  await ctx.answerCallbackQuery({ text: "Сохранено" });
   const updated = await updateTransactionCategory(ctx.dbUserId, transactionId, categoryId);
-  await ctx.reply(
-    `✏️ Категория: ${updated.category?.emoji ?? ""} ${updated.category?.name ?? ""}`,
-  );
+  const label = [updated.category?.emoji, updated.category?.name].filter(Boolean).join(" ");
+  await showScreen(ctx, formatSuccess("Категория сохранена", label));
 }

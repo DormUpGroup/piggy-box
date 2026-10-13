@@ -6,7 +6,8 @@ export type WizardKind =
   | "add_income"
   | "add_transfer"
   | "add_refund"
-  | "reconcile";
+  | "reconcile"
+  | "bind_source";
 
 export type SessionData = {
   wizard?: {
