@@ -297,3 +297,21 @@ describe("buildReport", () => {
     expect(report.missingTabs).toEqual(["2026-11"]);
   });
 });
+
+describe("spacing", () => {
+  const period = parsePeriod("", TODAY);
+  it("leaves a blank line after the title, before the warning, and between list items", () => {
+    const entries = [e("Паскуччи", 30, "2026-12-03"), e("Кофе", 20, "2026-12-02"), e("Автобус", 10, "2026-12-01")];
+    const a = analyze({ period, today: TODAY, entries, categories: new Map(), planExpense: 0, planBills: 0 });
+    const text = formatAnalysis(a, ["Первое", "Второе"], "EUR");
+    expect(text).toMatch(/^🔍 <b>[^\n]+<\/b>\n\n<i>📅/);
+    expect(text).toContain("</i>\n\n⚠️ <b>Мало данных:</b>");
+    expect(text).toContain("1. Паскуччи — €30.00 · 03.12\n\n2. Кофе — €20.00 · 02.12\n\n3. Автобус");
+    expect(text).toContain("• Первое\n\n• Второе");
+  });
+  it("is not much longer than before: under 40 lines for a full report", () => {
+    const entries = Array.from({ length: 8 }, (_, i) => e(`Х${i}`, 10 + i, `2026-12-0${(i % 4) + 1}`));
+    const a = analyze({ period, today: TODAY, entries, categories: new Map(), planExpense: 100, planBills: 0, prevEntries: [e("Кофе", 30, "2026-11-02")] });
+    expect(formatAnalysis(a, ["Один", "Два", "Три"], "EUR").split("\n").length).toBeLessThan(40);
+  });
+});

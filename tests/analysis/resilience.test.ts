@@ -166,3 +166,13 @@ describe("balances screen", () => {
     expect(text).toContain("⚠️ Сумма карт €7,760.79, в TOTAL €7,000.00. Разница -€760.79.");
   });
 });
+
+describe("spacing in balances", () => {
+  it("separates the total and the update time from the table", () => {
+    const g: Grid = Array.from({ length: 12 }, () => Array<null | string | number>(60).fill(null));
+    g[2]![10] = "INCOME"; g[2]![14] = "EXPENSES"; g[2]![18] = "BILLS";
+    g[2]![30] = "REVOLUT"; g[4]![30] = 5; g[2]![34] = "TOTAL"; g[4]![34] = 5;
+    const text = formatAccountBalances("Dec 2026", detectAccountBalances(g), "EUR", { updatedAt: new Date("2026-12-04T20:30:00Z") });
+    expect(text).toContain("</pre>\n\n💰 <b>Итого €5.00</b>\n\n<i>Обновлено");
+  });
+});

@@ -69,8 +69,8 @@ function headerLines(a: Analysis): string[] {
 
 export function formatAnalysis(a: Analysis, insights: string[], currency: string, missingTabs: string[] = [], notes: string[] = []): string {
   const m = (amount: number) => money(amount, currency);
-  const lines: string[] = [`🔍 <b>Анализ трат · ${escapeHtml(a.period.label)}</b>`, ...headerLines(a)];
-  if (missingTabs.length > 0) lines.push(`⚠️ Нет вкладки: ${escapeHtml(missingTabs.join(", "))}.`);
+  const lines: string[] = [`🔍 <b>Анализ трат · ${escapeHtml(a.period.label)}</b>`, "", ...headerLines(a)];
+  if (missingTabs.length > 0) lines.push("", `⚠️ Нет вкладки: ${escapeHtml(missingTabs.join(", "))}.`);
 
   if (a.expenseCount + a.billCount === 0) {
     lines.push(DIVIDER, "За этот период записей нет. Анализировать нечего.");
@@ -78,7 +78,7 @@ export function formatAnalysis(a: Analysis, insights: string[], currency: string
   }
 
   if (a.lowData) {
-    lines.push(`⚠️ <b>Мало данных:</b> ${a.expenseCount} из ${LOW_DATA_MIN_ROWS} расходов, доли и темп пока случайны.`);
+    lines.push("", `⚠️ <b>Мало данных:</b> ${a.expenseCount} из ${LOW_DATA_MIN_ROWS} расходов, доли и темп пока случайны.`);
   }
 
   lines.push(DIVIDER, `💸 <b>Потрачено ${m(a.total)}</b>`);
@@ -104,6 +104,7 @@ export function formatAnalysis(a: Analysis, insights: string[], currency: string
   if (a.largest.length > 0) {
     lines.push(DIVIDER, "🏆 <b>Крупнейшие траты</b>");
     a.largest.forEach((item, index) => {
+      if (index > 0) lines.push("");
       lines.push(`${index + 1}. ${escapeHtml(item.name)} — ${m(item.amount)}${item.date ? ` · ${shortDate(item.date)}` : ""}`);
     });
   }
@@ -128,7 +129,10 @@ export function formatAnalysis(a: Analysis, insights: string[], currency: string
 
   if (insights.length > 0) {
     lines.push(DIVIDER, "💡 <b>Наблюдения</b>");
-    for (const text of insights) lines.push(`• ${escapeHtml(text)}`);
+    insights.forEach((text, index) => {
+      if (index > 0) lines.push("");
+      lines.push(`• ${escapeHtml(text)}`);
+    });
   }
   if (notes.length > 0) {
     lines.push("");

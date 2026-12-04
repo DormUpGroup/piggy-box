@@ -153,7 +153,7 @@ export function formatMonthSummary(tab: string, summary: MonthSummary, currency:
     );
   }
   const lines = [`📊 <b>Итоги · ${escapeHtml(tab)}</b>`, DIVIDER, pre(table)];
-  if (summary.left !== null) lines.push(`🧮 <b>Остаток ${m(summary.left)}</b>`, "<i>доходы минус всё потраченное</i>");
+  if (summary.left !== null) lines.push("", `🧮 <b>Остаток ${m(summary.left)}</b>`, "<i>доходы минус всё потраченное</i>");
   return lines.join("\n");
 }
 
@@ -195,13 +195,13 @@ export function formatAccountBalances(
   const amountWidth = Math.max(0, ...amounts.map((amount) => amount.length));
   const rows = names.map((name, i) => `${name.padEnd(nameWidth)}  ${amounts[i]!.padStart(amountWidth)}`);
 
-  const lines = [`💳 <b>Балансы · ${escapeHtml(tab)}</b>`, DIVIDER, pre(rows), `💰 <b>Итого ${fmt(total)}</b>`];
+  const lines = [`💳 <b>Балансы · ${escapeHtml(tab)}</b>`, DIVIDER, pre(rows), "", `💰 <b>Итого ${fmt(total)}</b>`];
   if (totalTile && Math.abs(total - sum) > 0.01) {
     const diff = Math.round((total - sum) * 100) / 100;
-    lines.push(`⚠️ Сумма карт ${fmt(sum)}, в TOTAL ${fmt(total)}. Разница ${fmt(diff)}.`);
+    lines.push("", `⚠️ Сумма карт ${fmt(sum)}, в TOTAL ${fmt(total)}. Разница ${fmt(diff)}.`);
   }
   if (options.updatedAt) {
-    lines.push(`<i>Обновлено ${formatWhen(options.updatedAt, options.timeZone ?? "Europe/Rome").replace(" ", ", ")}</i>`);
+    lines.push("", `<i>Обновлено ${formatWhen(options.updatedAt, options.timeZone ?? "Europe/Rome").replace(" ", ", ")}</i>`);
   }
   return lines.join("\n");
 }
