@@ -3,6 +3,7 @@ import { createBot } from "./bot/bot.js";
 import { createHealthServer } from "./http/server.js";
 import { prisma } from "./db/prisma.js";
 import { retryDb } from "./db/retry.js";
+import { startPollingWithRetry } from "./polling.js";
 
 async function main() {
   const env = getEnv();
@@ -26,21 +27,16 @@ async function main() {
     keepalive.unref();
   }
 
-  await bot.start({
-    onStart: (info) => {
-      console.log(`Bot @${info.username} is running`);
-    },
-  });
+  runningBot = bot;
+  await startPollingWithRetry(bot);
 }
 
-main().catch(async (error) => {
-  console.error("Fatal startup error:", error);
-  await prisma.$disconnect().catch(() => undefined);
-  process.exit(1);
-});
+let runningBot: { stop(): Promise<void> } | null = null;
 
 async function shutdown(signal: string) {
   console.log(`Shutting down (${signal})…`);
+  // Release Telegram polling first, so the next instance does not hit a 409.
+  await runningBot?.stop().catch(() => undefined);
   await prisma.$disconnect().catch(() => undefined);
   process.exit(0);
 }
