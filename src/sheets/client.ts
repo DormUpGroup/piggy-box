@@ -4,12 +4,23 @@ import type { GoogleTokenProvider } from "./google-auth.js";
 
 export type CellWrite = { a1: string; value: string | number | boolean };
 
+/** Zero-based cell position. */
+export type CellPos = { row: number; col: number };
+
+/**
+ * Euro accounting format, the one the template's Bills rows show: "€" pinned left, number right.
+ * Set explicitly on cells the bot writes, so an amount never ends up as a bare "16".
+ */
+export const EURO_ACCOUNTING_FORMAT = '_([$€]* #,##0.00_);_([$€]* (#,##0.00);_([$€]* "-"??_);_(@_)';
+
 export interface SheetsClient {
   listTabs(): Promise<string[]>;
   /** Reads one range twice: as values and as formulas. */
   readTab(tab: string, range: string): Promise<{ values: Grid; formulas: Grid }>;
   readCells(tab: string, cells: string[]): Promise<CellValue[]>;
   writeCells(tab: string, writes: CellWrite[]): Promise<void>;
+  /** Sets only the number format of the cells. Values and other formatting stay. */
+  formatAmountCells(tab: string, cells: CellPos[]): Promise<void>;
 }
 
 const BASE = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -43,11 +54,25 @@ export class GoogleSheetsClient implements SheetsClient {
     return (await response.json()) as T;
   }
 
-  async listTabs(): Promise<string[]> {
-    const body = await this.request<{ sheets?: { properties?: { title?: string } }[] }>(
-      "?fields=sheets.properties.title",
+  private sheetIds = new Map<string, number>();
+
+  private async loadTabs(): Promise<string[]> {
+    const body = await this.request<{ sheets?: { properties?: { title?: string; sheetId?: number } }[] }>(
+      "?fields=sheets.properties(title,sheetId)",
     );
-    return (body.sheets ?? []).map((sheet) => sheet.properties?.title ?? "").filter(Boolean);
+    this.sheetIds.clear();
+    const titles: string[] = [];
+    for (const sheet of body.sheets ?? []) {
+      const title = sheet.properties?.title;
+      if (!title) continue;
+      titles.push(title);
+      if (typeof sheet.properties?.sheetId === "number") this.sheetIds.set(title, sheet.properties.sheetId);
+    }
+    return titles;
+  }
+
+  async listTabs(): Promise<string[]> {
+    return this.loadTabs();
   }
 
   private async batchGet(ranges: string[], render: "UNFORMATTED_VALUE" | "FORMULA"): Promise<Grid[]> {
@@ -81,6 +106,34 @@ export class GoogleSheetsClient implements SheetsClient {
       body: JSON.stringify({
         valueInputOption: "USER_ENTERED",
         data: writes.map((write) => ({ range: rangeA1(tab, write.a1), values: [[write.value]] })),
+      }),
+    });
+  }
+
+  async formatAmountCells(tab: string, cells: CellPos[]): Promise<void> {
+    if (cells.length === 0) return;
+    let sheetId = this.sheetIds.get(tab);
+    if (sheetId === undefined) {
+      await this.loadTabs();
+      sheetId = this.sheetIds.get(tab);
+    }
+    if (sheetId === undefined) throw new Error(`Не нашёл вкладку «${tab}» для формата ячеек`);
+    await this.request(":batchUpdate", {
+      method: "POST",
+      body: JSON.stringify({
+        requests: cells.map((cell) => ({
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: cell.row,
+              endRowIndex: cell.row + 1,
+              startColumnIndex: cell.col,
+              endColumnIndex: cell.col + 1,
+            },
+            cell: { userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: EURO_ACCOUNTING_FORMAT } } },
+            fields: "userEnteredFormat.numberFormat",
+          },
+        })),
       }),
     });
   }

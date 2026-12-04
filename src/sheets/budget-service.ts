@@ -179,6 +179,13 @@ export class BudgetSheetService {
         tab,
         tabWritten.flatMap((entry) => entry.changes.map((change) => ({ a1: change.a1, value: change.after }))),
       );
+      // Amount cells get the euro format explicitly, so the "€" stays on the left of the number.
+      await this.client.formatAmountCells(
+        tab,
+        tabWritten.flatMap((entry) =>
+          entry.changes.filter((change) => change.kind === "amount").map((change) => ({ row: change.row, col: change.col })),
+        ),
+      );
       written.push(...tabWritten);
     }
     return written;

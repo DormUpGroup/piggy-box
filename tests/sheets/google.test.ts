@@ -76,3 +76,24 @@ describe("GoogleSheetsClient", () => {
     await expect(client.listTabs()).rejects.toThrow(/нет доступа к таблице/);
   });
 });
+
+describe("amount cell format", () => {
+  it("sets only the number format with the euro accounting pattern", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
+      if (url.includes("fields=")) {
+        return new Response(JSON.stringify({ sheets: [{ properties: { title: "Dec 2026", sheetId: 77 } }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = new GoogleSheetsClient("sid", { getToken: async () => "t" }, fetchImpl);
+    await client.formatAmountCells("Dec 2026", [{ row: 23, col: 12 }]);
+    const post = calls.find((call) => call.url.endsWith("/sid:batchUpdate"))!;
+    const request = (post.body as { requests: any[] }).requests[0].repeatCell;
+    expect(request.range).toEqual({ sheetId: 77, startRowIndex: 23, endRowIndex: 24, startColumnIndex: 12, endColumnIndex: 13 });
+    expect(request.fields).toBe("userEnteredFormat.numberFormat");
+    expect(request.cell.userEnteredFormat.numberFormat.pattern).toContain("[$€]*");
+    expect(request.cell.userEnteredFormat.numberFormat.type).toBe("NUMBER");
+  });
+});

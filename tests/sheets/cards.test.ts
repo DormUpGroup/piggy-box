@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BudgetIntent } from "../../src/ai/budget-intent.js";
 import { matchCard } from "../../src/sheets/cards.js";
 import { BudgetSheetService } from "../../src/sheets/budget-service.js";
-import type { CellWrite, SheetsClient } from "../../src/sheets/client.js";
+import type { CellPos, CellWrite, SheetsClient } from "../../src/sheets/client.js";
 import { detectAccountBalances, type CellValue, type Grid } from "../../src/sheets/layout.js";
 import { buildMonthGrid } from "./fixture.js";
 
@@ -21,6 +21,7 @@ describe("matchCard", () => {
 });
 
 class Fake implements SheetsClient {
+  async formatAmountCells(_tab: string, _cells: CellPos[]) {}
   tabs: Record<string, { values: Grid; formulas: Grid }> = { "Dec 2026": buildMonthGrid(), "Jan 2027": buildMonthGrid() };
   async listTabs() {
     return Object.keys(this.tabs);
