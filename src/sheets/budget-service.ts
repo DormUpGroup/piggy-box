@@ -2,6 +2,7 @@ import type { BudgetIntent, BudgetItem, ParseContext } from "../ai/budget-intent
 import type { SheetsClient } from "./client.js";
 import { detectLayout, existingNames, type CellValue, type Grid, type MonthLayout } from "./layout.js";
 import { planWrite, PlanError, sameCellValue, type CellChange } from "./plan.js";
+import { summarizeMonth, type MonthSummary } from "./summary.js";
 import { resolveTab, tabNameForDate, todayIso } from "./tabs.js";
 
 export type BudgetServiceOptions = {
@@ -90,6 +91,15 @@ export class BudgetSheetService {
       items.push({ item, tab });
     }
     return { intent, items };
+  }
+
+  /** Totals for the month of `now`, read from the sheet. */
+  async monthSummary(now: Date = new Date()): Promise<{ tab: string; summary: MonthSummary }> {
+    const today = todayIso(this.options.timeZone, now);
+    const tab = resolveTab(today, await this.client.listTabs());
+    if (!tab) throw new PlanError(`Нет вкладки «${tabNameForDate(today)}».`);
+    const state = await this.loadTab(tab);
+    return { tab, summary: summarizeMonth(state.layout, state.values) };
   }
 
   /** Re-reads each tab right before writing, so the plan reflects manual edits made since the preview. */

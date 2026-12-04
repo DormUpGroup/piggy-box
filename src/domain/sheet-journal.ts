@@ -45,3 +45,13 @@ export async function markSheetBatchUndone(userId: string, batchId: string): Pro
 export function changesOf(row: { changes: Prisma.JsonValue }): CellChange[] {
   return row.changes as unknown as CellChange[];
 }
+
+/** Batch id of the newest write that has not been undone. */
+export async function lastActiveBatchId(userId: string): Promise<string | null> {
+  const row = await prisma.sheetWrite.findFirst({
+    where: { userId, undoneAt: null },
+    orderBy: { createdAt: "desc" },
+    select: { batchId: true },
+  });
+  return row?.batchId ?? null;
+}

@@ -1,7 +1,8 @@
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard, Keyboard } from "grammy";
 import type { BudgetItem } from "../../ai/budget-intent.js";
 import type { PreparedItem, WrittenItem } from "../../sheets/budget-service.js";
 import type { BlockKind } from "../../sheets/layout.js";
+import type { MonthSummary } from "../../sheets/summary.js";
 import { escapeHtml } from "./html.js";
 
 const BLOCK_LABEL: Record<BlockKind, string> = {
@@ -67,4 +68,65 @@ export function budgetConfirmKeyboard(pendingId: string, canConfirm: boolean): I
 
 export function budgetUndoKeyboard(batchId: string): InlineKeyboard {
   return new InlineKeyboard().text("↩️ Откатить", `bud:undo:${batchId}`);
+}
+
+export const SHEET_MENU = {
+  SUMMARY: "📊 Итоги месяца",
+  UNDO: "↩️ Откатить последнее",
+} as const;
+
+export function sheetMenuKeyboard(): Keyboard {
+  return new Keyboard().text(SHEET_MENU.SUMMARY).text(SHEET_MENU.UNDO).resized().persistent();
+}
+
+export function formatSheetStart(): string {
+  return [
+    "🐷 <b>Piggy Box</b>",
+    "",
+    "Пиши или наговаривай траты, доходы, счета и накопления. Я покажу разбор и запишу в таблицу после «✅ Записать».",
+    "",
+    "Примеры в /help.",
+  ].join("\n");
+}
+
+export function formatSheetHelp(): string {
+  return [
+    "🐷 <b>Piggy Box</b>",
+    "",
+    "<b>Текстом или голосом</b>",
+    "<code>5 евро паскуччи</code>",
+    "<code>вчера такси 12 евро</code>",
+    "<code>3 декабря кофе 3.50 и круассан 2</code>",
+    "<code>оплатил интернет 9.90</code>",
+    "<code>пришла стипендия 800</code>",
+    "<code>отложил 100 на отпуск</code>",
+    "<code>запланируй аренду 650</code>",
+    "",
+    "Дата берётся из фразы, иначе сегодня. Вкладка месяца выбирается по дате.",
+    "",
+    "<b>Меню</b>",
+    `${SHEET_MENU.SUMMARY} или /summary — план и факт по блокам`,
+    `${SHEET_MENU.UNDO} или /undo — вернуть ячейки как были`,
+  ].join("\n");
+}
+
+export function formatMonthSummary(tab: string, summary: MonthSummary, currency: string): string {
+  const rows: [string, BlockKind][] = [
+    ["Доходы", "income"],
+    ["Расходы", "expense"],
+    ["Счета", "bill"],
+    ["Накопления", "savings"],
+    ["Долги", "debt"],
+  ];
+  const lines = [`📊 <b>${escapeHtml(tab)}</b>`, "", "<i>план → факт</i>"];
+  for (const [label, kind] of rows) {
+    const totals = summary[kind];
+    lines.push(
+      totals
+        ? `${label}: ${formatMoney(totals.planned, currency)} → <b>${formatMoney(totals.actual, currency)}</b>`
+        : `${label}: блок не найден`,
+    );
+  }
+  if (summary.left !== null) lines.push("", `Остаток (доходы − всё потраченное): <b>${formatMoney(summary.left, currency)}</b>`);
+  return lines.join("\n");
 }

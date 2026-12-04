@@ -13,6 +13,17 @@ Postgres is not the budget in this mode. The `SheetWrite` table only journals wh
 5. On confirm the tab is read again, the cells are planned, and everything is written in one `values:batchUpdate` per tab.
 6. Undo restores the old cells. It refuses if someone edited them by hand since.
 
+## Menu in sheet mode
+
+When the three sheet variables are set, the old ledger commands (/balance, /accounts, /add, /report, /reconcile, /sources, /transactions, /settings) are not registered, because they would write to Postgres, not the sheet. The bot has:
+
+- text and voice messages;
+- "📊 Итоги месяца" or /summary: planned and actual per block and what is left, computed from the rows of the current month tab;
+- "↩️ Откатить последнее" or /undo, plus the "↩️ Откатить" button under each write;
+- /start and /help.
+
+Remove the sheet variables and the old menu comes back.
+
 ## Where things go
 
 - The month tab comes from the transaction date ("Dec 2026"). "вчера" and "3 декабря" are resolved by DeepSeek against today in `DEFAULT_TIMEZONE`.

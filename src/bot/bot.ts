@@ -38,12 +38,15 @@ import {
 } from "./handlers/reconcile.js";
 import { handleCategoryCallback, handleTransactions } from "./handlers/transactions.js";
 import { handleSettings, tryHandleSettingsText } from "./handlers/settings.js";
+import { formatSheetHelp, formatSheetStart, SHEET_MENU, sheetMenuKeyboard } from "./ui/budget-screen.js";
 import { handleReviewBind, handleReviewPick, handleSources } from "./handlers/sources.js";
 import {
   handleBudgetCancel,
   handleBudgetConfirm,
   handleBudgetText,
+  handleBudgetSummary,
   handleBudgetUndo,
+  handleBudgetUndoLast,
   handleBudgetVoice,
   isBudgetSheetEnabled,
 } from "./handlers/budget.js";
@@ -54,101 +57,117 @@ export function createBot(): Bot<BotContext> {
 
   bot.use(authMiddleware());
 
-  bot.command("start", async (ctx) => {
-    await ctx.reply(formatStart(), { parse_mode: "HTML", reply_markup: mainMenuKeyboard() });
-  });
+  const sheetMode = isBudgetSheetEnabled();
+  if (sheetMode) {
+    // The budget lives in the Google Sheet. The old ledger commands are not registered, so nothing
+    // can be written to Postgres by mistake. Remove the sheet variables to get them back.
+    bot.command("start", async (ctx) => {
+      await ctx.reply(formatSheetStart(), { parse_mode: "HTML", reply_markup: sheetMenuKeyboard() });
+    });
+    bot.command("help", async (ctx) => {
+      await ctx.reply(formatSheetHelp(), { parse_mode: "HTML", reply_markup: sheetMenuKeyboard() });
+    });
+    bot.command("summary", (ctx) => handleBudgetSummary(ctx));
+    bot.command("undo", (ctx) => handleBudgetUndoLast(ctx));
+    bot.hears(SHEET_MENU.SUMMARY, (ctx) => handleBudgetSummary(ctx));
+    bot.hears(SHEET_MENU.UNDO, (ctx) => handleBudgetUndoLast(ctx));
+  } else {
+    bot.command("start", async (ctx) => {
+      await ctx.reply(formatStart(), { parse_mode: "HTML", reply_markup: mainMenuKeyboard() });
+    });
 
-  bot.command("help", async (ctx) => {
-    await ctx.reply(formatHelp(), { parse_mode: "HTML" });
-  });
+    bot.command("help", async (ctx) => {
+      await ctx.reply(formatHelp(), { parse_mode: "HTML" });
+    });
 
-  bot.command("balance", (ctx) => handleBalance(ctx));
-  bot.command("accounts", (ctx) => handleAccounts(ctx));
-  bot.command("add", (ctx) => handleAddMenu(ctx));
-  bot.command("transactions", (ctx) => handleTransactions(ctx));
-  bot.command("report", (ctx) => handleReportMenu(ctx));
-  bot.command("reconcile", (ctx) => handleReconcileMenu(ctx));
-  bot.command("settings", (ctx) => handleSettings(ctx));
-  bot.command("sources", (ctx) => handleSources(ctx));
+    bot.command("balance", (ctx) => handleBalance(ctx));
+    bot.command("accounts", (ctx) => handleAccounts(ctx));
+    bot.command("add", (ctx) => handleAddMenu(ctx));
+    bot.command("transactions", (ctx) => handleTransactions(ctx));
+    bot.command("report", (ctx) => handleReportMenu(ctx));
+    bot.command("reconcile", (ctx) => handleReconcileMenu(ctx));
+    bot.command("settings", (ctx) => handleSettings(ctx));
+    bot.command("sources", (ctx) => handleSources(ctx));
 
-  bot.hears(MAIN_MENU.BALANCE, (ctx) => handleBalance(ctx));
-  bot.hears(MAIN_MENU.ACCOUNTS, (ctx) => handleAccounts(ctx));
-  bot.hears(MAIN_MENU.ADD, (ctx) => handleAddMenu(ctx));
-  bot.hears(MAIN_MENU.REPORT, (ctx) => handleReportMenu(ctx));
-  bot.hears(MAIN_MENU.RECONCILE, (ctx) => handleReconcileMenu(ctx));
-  bot.hears(MAIN_MENU.SETTINGS, (ctx) => handleSettings(ctx));
+    bot.hears(MAIN_MENU.BALANCE, (ctx) => handleBalance(ctx));
+    bot.hears(MAIN_MENU.ACCOUNTS, (ctx) => handleAccounts(ctx));
+    bot.hears(MAIN_MENU.ADD, (ctx) => handleAddMenu(ctx));
+    bot.hears(MAIN_MENU.REPORT, (ctx) => handleReportMenu(ctx));
+    bot.hears(MAIN_MENU.RECONCILE, (ctx) => handleReconcileMenu(ctx));
+    bot.hears(MAIN_MENU.SETTINGS, (ctx) => handleSettings(ctx));
 
-  bot.callbackQuery("account:create", (ctx) => handleAccountCreateStart(ctx));
-  bot.callbackQuery("account:refresh", (ctx) => handleAccounts(ctx));
-  bot.callbackQuery("bal:refresh", (ctx) => handleBalance(ctx));
-  bot.callbackQuery("nav:balance", (ctx) => handleBalance(ctx));
-  bot.callbackQuery("nav:report", (ctx) => handleReportMenu(ctx));
-  bot.callbackQuery("nav:accounts", (ctx) => handleAccounts(ctx));
-  bot.callbackQuery("nav:add", (ctx) => handleAddMenu(ctx));
-  bot.callbackQuery("nav:tx", (ctx) => handleTransactions(ctx));
-  bot.callbackQuery("nav:reconcile", (ctx) => handleReconcileMenu(ctx));
+    bot.callbackQuery("account:create", (ctx) => handleAccountCreateStart(ctx));
+    bot.callbackQuery("account:refresh", (ctx) => handleAccounts(ctx));
+    bot.callbackQuery("bal:refresh", (ctx) => handleBalance(ctx));
+    bot.callbackQuery("nav:balance", (ctx) => handleBalance(ctx));
+    bot.callbackQuery("nav:report", (ctx) => handleReportMenu(ctx));
+    bot.callbackQuery("nav:accounts", (ctx) => handleAccounts(ctx));
+    bot.callbackQuery("nav:add", (ctx) => handleAddMenu(ctx));
+    bot.callbackQuery("nav:tx", (ctx) => handleTransactions(ctx));
+    bot.callbackQuery("nav:reconcile", (ctx) => handleReconcileMenu(ctx));
 
-  bot.callbackQuery(/^atype:/, async (ctx) => {
-    const type = parseAccountTypeCallback(ctx.callbackQuery.data);
-    if (!type) {
-      await ctx.answerCallbackQuery({ text: "Неизвестный тип" });
-      return;
-    }
-    await handleAccountTypeCallback(ctx, type as AccountType);
-  });
+    bot.callbackQuery(/^atype:/, async (ctx) => {
+      const type = parseAccountTypeCallback(ctx.callbackQuery.data);
+      if (!type) {
+        await ctx.answerCallbackQuery({ text: "Неизвестный тип" });
+        return;
+      }
+      await handleAccountTypeCallback(ctx, type as AccountType);
+    });
 
-  bot.callbackQuery("add:expense", (ctx) => handleAddTypeCallback(ctx, "expense"));
-  bot.callbackQuery("add:income", (ctx) => handleAddTypeCallback(ctx, "income"));
-  bot.callbackQuery("add:transfer", (ctx) => handleAddTypeCallback(ctx, "transfer"));
-  bot.callbackQuery("add:refund", (ctx) => handleAddTypeCallback(ctx, "refund"));
-  bot.callbackQuery("add:confirm", (ctx) => handleAddConfirm(ctx));
+    bot.callbackQuery("add:expense", (ctx) => handleAddTypeCallback(ctx, "expense"));
+    bot.callbackQuery("add:income", (ctx) => handleAddTypeCallback(ctx, "income"));
+    bot.callbackQuery("add:transfer", (ctx) => handleAddTypeCallback(ctx, "transfer"));
+    bot.callbackQuery("add:refund", (ctx) => handleAddTypeCallback(ctx, "refund"));
+    bot.callbackQuery("add:confirm", (ctx) => handleAddConfirm(ctx));
 
-  bot.callbackQuery(/^fund:(.+)$/, async (ctx) => {
-    const value = ctx.match![1]!;
-    await handleFundingCallback(ctx, value === "skip" ? null : value);
-  });
+    bot.callbackQuery(/^fund:(.+)$/, async (ctx) => {
+      const value = ctx.match![1]!;
+      await handleFundingCallback(ctx, value === "skip" ? null : value);
+    });
 
-  bot.callbackQuery(/^refund_tx:(.+)$/, async (ctx) => {
-    await handleRefundTargetCallback(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^refund_tx:(.+)$/, async (ctx) => {
+      await handleRefundTargetCallback(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^xfer_from:(.+)$/, async (ctx) => {
-    const id = ctx.match![1]!;
-    await handleTransferAccountCallback(ctx, "from", id);
-  });
+    bot.callbackQuery(/^xfer_from:(.+)$/, async (ctx) => {
+      const id = ctx.match![1]!;
+      await handleTransferAccountCallback(ctx, "from", id);
+    });
 
-  bot.callbackQuery(/^xfer_to:(.+)$/, async (ctx) => {
-    const id = ctx.match![1]!;
-    await handleTransferAccountCallback(ctx, "to", id);
-  });
+    bot.callbackQuery(/^xfer_to:(.+)$/, async (ctx) => {
+      const id = ctx.match![1]!;
+      await handleTransferAccountCallback(ctx, "to", id);
+    });
 
-  bot.callbackQuery("report:today", (ctx) => handleReportPeriod(ctx, "today"));
-  bot.callbackQuery("report:week", (ctx) => handleReportPeriod(ctx, "week"));
-  bot.callbackQuery("report:month", (ctx) => handleReportPeriod(ctx, "month"));
+    bot.callbackQuery("report:today", (ctx) => handleReportPeriod(ctx, "today"));
+    bot.callbackQuery("report:week", (ctx) => handleReportPeriod(ctx, "week"));
+    bot.callbackQuery("report:month", (ctx) => handleReportPeriod(ctx, "month"));
 
-  bot.callbackQuery(/^recon_acc:(.+)$/, async (ctx) => {
-    await handleReconcileAccountCallback(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^recon_acc:(.+)$/, async (ctx) => {
+      await handleReconcileAccountCallback(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^recon:confirm:(.+)$/, async (ctx) => {
-    await handleReconcileConfirm(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^recon:confirm:(.+)$/, async (ctx) => {
+      await handleReconcileConfirm(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^recon:dismiss:(.+)$/, async (ctx) => {
-    await handleReconcileDismiss(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^recon:dismiss:(.+)$/, async (ctx) => {
+      await handleReconcileDismiss(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^srce:(.+)$/, async (ctx) => {
-    await handleReviewPick(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^srce:(.+)$/, async (ctx) => {
+      await handleReviewPick(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^srca:(.+)$/, async (ctx) => {
-    await handleReviewBind(ctx, ctx.match![1]!);
-  });
+    bot.callbackQuery(/^srca:(.+)$/, async (ctx) => {
+      await handleReviewBind(ctx, ctx.match![1]!);
+    });
 
-  bot.callbackQuery(/^cat:([^:]+):(.+)$/, async (ctx) => {
-    await handleCategoryCallback(ctx, ctx.match![1]!, ctx.match![2]!);
-  });
+    bot.callbackQuery(/^cat:([^:]+):(.+)$/, async (ctx) => {
+      await handleCategoryCallback(ctx, ctx.match![1]!, ctx.match![2]!);
+    });
+  }
 
   bot.callbackQuery(/^bud:ok:([a-f0-9]+)$/, (ctx) => handleBudgetConfirm(ctx, ctx.match![1]!));
   bot.callbackQuery(/^bud:no:([a-f0-9]+)$/, (ctx) => handleBudgetCancel(ctx, ctx.match![1]!));
@@ -166,15 +185,15 @@ export function createBot(): Bot<BotContext> {
     const text = ctx.message.text.trim();
     if (text.startsWith("/")) return;
 
-    if (await handleAccountWizardText(ctx, text)) return;
-    if (await handleAddWizardText(ctx, text)) return;
-    if (await handleReconcileWizardText(ctx, text)) return;
-    if (await tryHandleSettingsText(ctx, text)) return;
-    if (isBudgetSheetEnabled()) {
+    if (sheetMode) {
       // DeepSeek replaces the regex phrase parser when the sheet is configured.
       await handleBudgetText(ctx, text);
       return;
     }
+    if (await handleAccountWizardText(ctx, text)) return;
+    if (await handleAddWizardText(ctx, text)) return;
+    if (await handleReconcileWizardText(ctx, text)) return;
+    if (await tryHandleSettingsText(ctx, text)) return;
     if (await tryHandleNaturalLanguage(ctx, text)) return;
 
     await ctx.reply(formatUnknownInput(), { parse_mode: "HTML" });

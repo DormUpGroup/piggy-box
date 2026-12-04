@@ -9,6 +9,7 @@ import { PlanError } from "../../sheets/plan.js";
 import {
   changesOf,
   getSheetBatch,
+  lastActiveBatchId,
   markSheetBatchUndone,
   recordSheetWrites,
 } from "../../domain/sheet-journal.js";
@@ -19,6 +20,7 @@ import {
   budgetUndoKeyboard,
   formatBudgetPreview,
   formatBudgetWritten,
+  formatMonthSummary,
   hasProblems,
 } from "../ui/budget-screen.js";
 
@@ -173,17 +175,11 @@ export async function handleBudgetCancel(ctx: BotContext, id: string): Promise<v
   await ctx.editMessageText("✖️ Не записано.").catch(() => undefined);
 }
 
-export async function handleBudgetUndo(ctx: BotContext, batchId: string): Promise<void> {
+/** Undoes a batch. Returns the text to show, or null when the batch does not exist. */
+async function undoBatch(ctx: BotContext, batchId: string): Promise<{ ok: boolean; text: string }> {
   const rows = await getSheetBatch(ctx.dbUserId, batchId);
-  if (rows.length === 0) {
-    await ctx.answerCallbackQuery({ text: "Запись не найдена" });
-    return;
-  }
-  if (rows.every((row) => row.undoneAt)) {
-    await ctx.answerCallbackQuery({ text: "Уже откатано" });
-    return;
-  }
-  await ctx.answerCallbackQuery({ text: "Откатываю…" });
+  if (rows.length === 0) return { ok: false, text: "Запись не найдена." };
+  if (rows.every((row) => row.undoneAt)) return { ok: false, text: "Уже откатано." };
 
   const { sheets } = getService();
   try {
@@ -193,7 +189,38 @@ export async function handleBudgetUndo(ctx: BotContext, batchId: string): Promis
       await sheets.undo(row.tab, changesOf(row));
     }
     await markSheetBatchUndone(ctx.dbUserId, batchId);
-    await ctx.editMessageText("↩️ Откатано. Ячейки вернул как было.");
+    const labels = rows.map((row) => `«${escapeHtml(row.label)}»`).join(", ");
+    return { ok: true, text: `↩️ Откатано: ${labels}. Ячейки вернул как было.` };
+  } catch (error) {
+    return { ok: false, text: `⚠️ ${escapeHtml(userMessage(error))}` };
+  }
+}
+
+export async function handleBudgetUndo(ctx: BotContext, batchId: string): Promise<void> {
+  await ctx.answerCallbackQuery({ text: "Откатываю…" });
+  const result = await undoBatch(ctx, batchId);
+  if (result.ok) {
+    await ctx.editMessageText(result.text, { parse_mode: "HTML" }).catch(() => undefined);
+  } else {
+    await ctx.reply(result.text, { parse_mode: "HTML" });
+  }
+}
+
+export async function handleBudgetUndoLast(ctx: BotContext): Promise<void> {
+  const batchId = await lastActiveBatchId(ctx.dbUserId);
+  if (!batchId) {
+    await ctx.reply("Нечего откатывать: бот ещё ничего не записал или всё уже откатано.");
+    return;
+  }
+  const result = await undoBatch(ctx, batchId);
+  await ctx.reply(result.text, { parse_mode: "HTML" });
+}
+
+export async function handleBudgetSummary(ctx: BotContext): Promise<void> {
+  await ctx.replyWithChatAction("typing").catch(() => undefined);
+  try {
+    const { tab, summary } = await getService().sheets.monthSummary();
+    await ctx.reply(formatMonthSummary(tab, summary, getEnv().DEFAULT_CURRENCY), { parse_mode: "HTML" });
   } catch (error) {
     await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
   }
