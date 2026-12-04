@@ -25,6 +25,10 @@ When the three sheet variables are set, the old ledger commands (/balance, /acco
 
 Remove the sheet variables and the old menu comes back.
 
+## Voice and unclear words
+
+Whisper gets `language` (`TRANSCRIBE_LANGUAGE`, default `ru`, `auto` to let it guess) and a vocabulary prompt: card names from the sheet header, `TRANSCRIBE_HINTS` (places and shops you say often) and the block names. A message with an amount is always a record: an unknown word becomes the name as heard and the block defaults to expense. The bot asks a question only when there is no amount. The preview shows the transcript and a "✏️ Изменить название" button; send the new name as the next message.
+
 ## Merged amount cells
 
 In the template each PLANNED / ACTUAL header is merged over two cells: a narrow one that shows "€" and a wide one for the number. The bot reads the merged ranges of the tab (`sheets.merges`) and writes the number to the right-most cell of the merge, never over the "€" cell. Number formats are not touched.

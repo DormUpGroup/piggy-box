@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getEnv, type SheetsEnv } from "../../config/env.js";
 import { parseBudgetMessage, AiParseError } from "../../ai/deepseek.js";
-import { transcribeAudio } from "../../ai/transcribe.js";
+import { buildTranscribePrompt, transcribeAudio } from "../../ai/transcribe.js";
 import { BudgetSheetService, type PreparedItem } from "../../sheets/budget-service.js";
 import { GoogleSheetsClient } from "../../sheets/client.js";
 import { GoogleTokenProvider, parseServiceAccountKey } from "../../sheets/google-auth.js";
@@ -13,6 +13,7 @@ import {
   markSheetBatchUndone,
   recordSheetWrites,
 } from "../../domain/sheet-journal.js";
+import { renameItem } from "../rename.js";
 import type { BotContext } from "../middleware/auth.js";
 import { escapeHtml } from "../ui/html.js";
 import {
@@ -33,7 +34,13 @@ type Pending = {
   sourceText: string;
   items: PreparedItem[];
   createdAt: number;
+  transcript?: string;
+  chatId?: number;
+  messageId?: number;
 };
+
+/** Who is expected to send a new name next: telegram user -> preview and item index. */
+const renaming = new Map<number, { id: string; index: number }>();
 
 /** Previews waiting for a tap. In memory, like the wizards: a restart drops them and the person resends. */
 const pending = new Map<string, Pending>();
@@ -77,6 +84,7 @@ function userMessage(error: unknown): string {
 }
 
 export async function handleBudgetText(ctx: BotContext, text: string, transcript?: string): Promise<void> {
+  if (!transcript && (await tryApplyRename(ctx, text))) return;
   const { env, sheets } = getService();
   await ctx.replyWithChatAction("typing").catch(() => undefined);
 
@@ -98,12 +106,69 @@ export async function handleBudgetText(ctx: BotContext, text: string, transcript
   const now = Date.now();
   prunePending(now);
   const id = randomUUID().replace(/-/g, "").slice(0, 16);
-  pending.set(id, { telegramUserId: ctx.telegramUserId, sourceText: text, items: prepared.items, createdAt: now });
+  const entry: Pending = {
+    telegramUserId: ctx.telegramUserId,
+    sourceText: text,
+    items: prepared.items,
+    createdAt: now,
+    ...(transcript ? { transcript } : {}),
+  };
+  pending.set(id, entry);
+  renaming.delete(ctx.telegramUserId);
 
-  await ctx.reply(formatBudgetPreview(prepared.items, transcript), {
+  const sent = await ctx.reply(formatBudgetPreview(prepared.items, transcript), {
     parse_mode: "HTML",
-    reply_markup: budgetConfirmKeyboard(id, !hasProblems(prepared.items)),
+    reply_markup: budgetConfirmKeyboard(id, !hasProblems(prepared.items), prepared.items.length),
   });
+  entry.chatId = sent.chat.id;
+  entry.messageId = sent.message_id;
+}
+
+export async function handleBudgetRenameStart(ctx: BotContext, id: string, index: number): Promise<void> {
+  const entry = pending.get(id);
+  if (!entry || entry.telegramUserId !== ctx.telegramUserId || !entry.items[index]) {
+    await ctx.answerCallbackQuery({ text: "Устарело. Отправь сообщение заново." });
+    return;
+  }
+  renaming.set(ctx.telegramUserId, { id, index });
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`✏️ Пришли новое название для «${escapeHtml(entry.items[index]!.item.name)}» следующим сообщением.`, {
+    parse_mode: "HTML",
+  });
+}
+
+/** If the person was asked for a new name, this message is the name. */
+async function tryApplyRename(ctx: BotContext, text: string): Promise<boolean> {
+  const waiting = renaming.get(ctx.telegramUserId);
+  if (!waiting) return false;
+  renaming.delete(ctx.telegramUserId);
+
+  const entry = pending.get(waiting.id);
+  if (!entry || entry.telegramUserId !== ctx.telegramUserId || Date.now() - entry.createdAt > PENDING_TTL_MS) {
+    // The preview is gone: treat the message as a new record.
+    return false;
+  }
+  const renamed = renameItem(entry.items, waiting.index, text);
+  if (!renamed) {
+    await ctx.reply("Не получилось. Нажми «Изменить название» ещё раз.");
+    return true;
+  }
+  entry.items = renamed;
+  const preview = formatBudgetPreview(entry.items, entry.transcript);
+  const keyboard = budgetConfirmKeyboard(waiting.id, !hasProblems(entry.items), entry.items.length);
+  if (entry.chatId !== undefined && entry.messageId !== undefined) {
+    try {
+      await ctx.api.editMessageText(entry.chatId, entry.messageId, preview, { parse_mode: "HTML", reply_markup: keyboard });
+      await ctx.reply("Название обновил. Проверь карточку выше и нажми «Записать».");
+      return true;
+    } catch {
+      // Message gone or unchanged: send a fresh preview below.
+    }
+  }
+  const sent = await ctx.reply(preview, { parse_mode: "HTML", reply_markup: keyboard });
+  entry.chatId = sent.chat.id;
+  entry.messageId = sent.message_id;
+  return true;
 }
 
 export async function handleBudgetVoice(ctx: BotContext): Promise<void> {
@@ -127,7 +192,11 @@ export async function handleBudgetVoice(ctx: BotContext): Promise<void> {
     const response = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${file.file_path}`);
     if (!response.ok) throw new Error(`Telegram file download ${response.status}`);
     const audio = await response.arrayBuffer();
-    transcript = await transcribeAudio(audio, "voice.ogg", env.SHEETS.transcribe);
+    const { hints, ...transcribe } = env.SHEETS.transcribe;
+    transcript = await transcribeAudio(audio, "voice.ogg", {
+      ...transcribe,
+      prompt: buildTranscribePrompt(env.SHEETS.accounts, hints),
+    });
   } catch (error) {
     console.error("Voice transcription failed:", error);
     await ctx.reply("Не смог распознать голосовое. Попробуй ещё раз или напиши текстом.");
@@ -149,6 +218,7 @@ export async function handleBudgetConfirm(ctx: BotContext, id: string): Promise<
   }
   // Remove first so a double tap cannot write twice.
   pending.delete(id);
+  renaming.delete(ctx.telegramUserId);
   await ctx.answerCallbackQuery({ text: "Записываю…" });
 
   const { env, sheets } = getService();
@@ -173,6 +243,7 @@ export async function handleBudgetConfirm(ctx: BotContext, id: string): Promise<
 
 export async function handleBudgetCancel(ctx: BotContext, id: string): Promise<void> {
   pending.delete(id);
+  renaming.delete(ctx.telegramUserId);
   await ctx.answerCallbackQuery({ text: "Отменено" });
   await ctx.editMessageText("✖️ Не записано.").catch(() => undefined);
 }
@@ -241,5 +312,6 @@ export async function handleBudgetSummary(ctx: BotContext): Promise<void> {
 /** Test hook. */
 export function resetBudgetHandlerState(): void {
   pending.clear();
+  renaming.clear();
   service = null;
 }

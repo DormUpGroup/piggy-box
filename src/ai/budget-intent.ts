@@ -59,5 +59,13 @@ Rules:
 - column: "planned" only when the person sets a plan or budget ("запланируй", "бюджет на", "plan"); otherwise "actual".
 - account: the account from the list above that the message names (spelling variants and Russian/Italian forms count: "ревolut", "Crédit Agricole" for "Credit Agr"), else null. Never invent one; null means the default card.
 - Several purchases in one message become several items.
-- If the message is not about money, or the amount is missing or ambiguous, return {"items":[],"clarification":"<short question in the user's language>"}.`;
+- An amount is what makes a message a record. If there is an amount, ALWAYS return an item, never a question. With no other clue the block is expense.
+- Any word you do not recognise (a shop, a place, a dish, a name, a mis-heard word like "Поскучи" for "Pascucci") is the name. Keep it as written, only capitalise the first letter. Do not translate it, do not correct it, do not ask what it means.
+- Ask a question ONLY when there is no amount at all, or two different amounts cannot be told apart. Then return {"items":[],"clarification":"<short question in the user's language>"}.
+- Messages from voice notes can be mis-heard. Prefer a record the person can fix over a question.
+
+Examples (today ${ctx.today}):
+"Поскучи 10 евро." -> {"items":[{"block":"expense","name":"Поскучи","amount":10,"currency":"${ctx.currency}","date":"${ctx.today}","column":"actual","account":null}],"clarification":null}
+"5 евро паскуччи" -> {"items":[{"block":"expense","name":"Паскуччи","amount":5,"currency":"${ctx.currency}","date":"${ctx.today}","column":"actual","account":null}],"clarification":null}
+"кофе" -> {"items":[],"clarification":"Сколько стоил кофе?"}`;
 }

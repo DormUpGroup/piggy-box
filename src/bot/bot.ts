@@ -44,6 +44,7 @@ import {
   handleBudgetCancel,
   handleBudgetBalances,
   handleBudgetConfirm,
+  handleBudgetRenameStart,
   handleBudgetText,
   handleBudgetSummary,
   handleBudgetUndo,
@@ -173,6 +174,7 @@ export function createBot(): Bot<BotContext> {
   }
 
   bot.callbackQuery(/^bud:ok:([a-f0-9]+)$/, (ctx) => handleBudgetConfirm(ctx, ctx.match![1]!));
+  bot.callbackQuery(/^bud:ren:([a-f0-9]+):(\d+)$/, (ctx) => handleBudgetRenameStart(ctx, ctx.match![1]!, Number(ctx.match![2]!)));
   bot.callbackQuery(/^bud:no:([a-f0-9]+)$/, (ctx) => handleBudgetCancel(ctx, ctx.match![1]!));
   bot.callbackQuery(/^bud:undo:([a-f0-9]+)$/, (ctx) => handleBudgetUndo(ctx, ctx.match![1]!));
 

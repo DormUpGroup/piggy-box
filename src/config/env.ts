@@ -23,6 +23,8 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().min(1).optional(),
   TRANSCRIBE_BASE_URL: z.string().url().default("https://api.groq.com/openai/v1"),
   TRANSCRIBE_MODEL: z.string().min(1).default("whisper-large-v3-turbo"),
+  TRANSCRIBE_LANGUAGE: z.string().default("ru"),
+  TRANSCRIBE_HINTS: z.string().default(""),
 });
 
 export type SheetsEnv = {
@@ -31,7 +33,7 @@ export type SheetsEnv = {
   accounts: string[];
   defaultAccount: string;
   deepseek: { apiKey: string; baseUrl: string; model: string };
-  transcribe?: { apiKey: string; baseUrl: string; model: string };
+  transcribe?: { apiKey: string; baseUrl: string; model: string; language: string; hints: string[] };
 };
 
 export type Env = {
@@ -97,7 +99,7 @@ export function getEnv(): Env {
           accounts: data.SHEET_ACCOUNTS.split(",").map((name) => name.trim()).filter(Boolean),
           deepseek: { apiKey: data.DEEPSEEK_API_KEY, baseUrl: data.DEEPSEEK_BASE_URL, model: data.DEEPSEEK_MODEL },
           ...(data.GROQ_API_KEY
-            ? { transcribe: { apiKey: data.GROQ_API_KEY, baseUrl: data.TRANSCRIBE_BASE_URL, model: data.TRANSCRIBE_MODEL } }
+            ? { transcribe: { apiKey: data.GROQ_API_KEY, baseUrl: data.TRANSCRIBE_BASE_URL, model: data.TRANSCRIBE_MODEL, language: data.TRANSCRIBE_LANGUAGE.trim(), hints: data.TRANSCRIBE_HINTS.split(",").map((word) => word.trim()).filter(Boolean) } }
             : {}),
         }
       : undefined;

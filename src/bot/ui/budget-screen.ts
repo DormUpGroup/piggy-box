@@ -70,10 +70,16 @@ export function formatBudgetWritten(written: WrittenItem[]): string {
   return lines.join("\n");
 }
 
-export function budgetConfirmKeyboard(pendingId: string, canConfirm: boolean): InlineKeyboard {
+export function budgetConfirmKeyboard(pendingId: string, canConfirm: boolean, itemCount = 1): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   if (canConfirm) keyboard.text("✅ Записать", `bud:ok:${pendingId}`);
-  return keyboard.text("✖️ Отмена", `bud:no:${pendingId}`);
+  keyboard.text("✖️ Отмена", `bud:no:${pendingId}`).row();
+  if (itemCount === 1) {
+    keyboard.text("✏️ Изменить название", `bud:ren:${pendingId}:0`);
+  } else {
+    for (let i = 0; i < Math.min(itemCount, 8); i += 1) keyboard.text(`✏️ ${i + 1}`, `bud:ren:${pendingId}:${i}`);
+  }
+  return keyboard;
 }
 
 export function budgetUndoKeyboard(batchId: string): InlineKeyboard {
