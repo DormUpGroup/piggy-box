@@ -5,10 +5,28 @@ import { prisma } from "./db/prisma.js";
 import { retryDb } from "./db/retry.js";
 import { startPollingWithRetry } from "./polling.js";
 
-async function main() {
-  const env = getEnv();
+async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms / 1000}s`)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  await retryDb(() => prisma.$connect(), { readOnly: false, onRetry: (_e, n) => console.warn(`Database not reachable yet, retry ${n}`) });
+async function main() {
+  console.log(`Starting app (node ${process.version}, NODE_ENV=${process.env.NODE_ENV ?? "unset"})…`);
+  const env = getEnv();
+  console.log(`Config OK. Sheets mode: ${env.SHEETS ? "on" : "off"}. Connecting to database…`);
+
+  await withTimeout(
+    retryDb(() => prisma.$connect(), { readOnly: false, onRetry: (_e, n) => console.warn(`Database not reachable yet, retry ${n}`) }),
+    60_000,
+    "Database connection",
+  );
   console.log("Connected to database");
 
   const bot = createBot();
@@ -30,6 +48,11 @@ async function main() {
   runningBot = bot;
   await startPollingWithRetry(bot);
 }
+
+main().catch((error) => {
+  console.error("Fatal startup error:", error);
+  process.exit(1);
+});
 
 let runningBot: { stop(): Promise<void> } | null = null;
 
