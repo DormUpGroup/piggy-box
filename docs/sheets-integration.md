@@ -18,6 +18,7 @@ Postgres is not the budget in this mode. The `SheetWrite` table only journals wh
 When the three sheet variables are set, the old ledger commands (/balance, /accounts, /add, /report, /reconcile, /sources, /transactions, /settings) are not registered, because they would write to Postgres, not the sheet. The bot has:
 
 - text and voice messages;
+- "💳 Балансы" or /balance: card balances (UNICREDIT, REVOLUT… and TOTAL) read from the tiles at the top of the current month tab, found by their headers. Read only.
 - "📊 Итоги месяца" or /summary: planned and actual per block and what is left, computed from the rows of the current month tab;
 - "↩️ Откатить последнее" or /undo, plus the "↩️ Откатить" button under each write;
 - /start and /help.

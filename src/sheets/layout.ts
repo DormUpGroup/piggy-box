@@ -164,3 +164,31 @@ export function existingNames(layout: MonthLayout, grid: Grid): Partial<Record<B
   }
   return out;
 }
+
+export type AccountBalance = { name: string; amount: number; isTotal: boolean };
+
+/**
+ * The tiles at the top of the tab: INCOME, EXPENSES, BILLS... followed by one tile per card and TOTAL.
+ * Found by header text. The tile row is the one with several block labels and no PLANNED / ACTUAL
+ * header under it. A card tile is any other text label on that row with a number right below it.
+ */
+export function detectAccountBalances(grid: Grid): AccountBalance[] {
+  const searchRows = Math.min(grid.length, 12);
+  for (let r = 0; r < searchRows; r += 1) {
+    const row = grid[r] ?? [];
+    const kindLabels = row.filter((value) => LABELS[normalizeLabel(value)]).length;
+    if (kindLabels < 3) continue;
+
+    const out: AccountBalance[] = [];
+    row.forEach((value, c) => {
+      if (typeof value !== "string" || !value.trim()) return;
+      const label = normalizeLabel(value);
+      if (LABELS[label]) return;
+      const below = cellAt(grid, r + 1, c);
+      if (typeof below !== "number" || !Number.isFinite(below)) return;
+      out.push({ name: value.trim(), amount: Math.round(below * 100) / 100, isTotal: label === "TOTAL" });
+    });
+    return out;
+  }
+  return [];
+}

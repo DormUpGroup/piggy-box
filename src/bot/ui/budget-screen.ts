@@ -2,6 +2,7 @@ import { InlineKeyboard, Keyboard } from "grammy";
 import type { BudgetItem } from "../../ai/budget-intent.js";
 import type { PreparedItem, WrittenItem } from "../../sheets/budget-service.js";
 import type { BlockKind } from "../../sheets/layout.js";
+import type { AccountBalance } from "../../sheets/layout.js";
 import type { MonthSummary } from "../../sheets/summary.js";
 import { escapeHtml } from "./html.js";
 
@@ -71,12 +72,13 @@ export function budgetUndoKeyboard(batchId: string): InlineKeyboard {
 }
 
 export const SHEET_MENU = {
+  BALANCES: "💳 Балансы",
   SUMMARY: "📊 Итоги месяца",
   UNDO: "↩️ Откатить последнее",
 } as const;
 
 export function sheetMenuKeyboard(): Keyboard {
-  return new Keyboard().text(SHEET_MENU.SUMMARY).text(SHEET_MENU.UNDO).resized().persistent();
+  return new Keyboard().text(SHEET_MENU.BALANCES).text(SHEET_MENU.SUMMARY).row().text(SHEET_MENU.UNDO).resized().persistent();
 }
 
 export function formatSheetStart(): string {
@@ -105,6 +107,7 @@ export function formatSheetHelp(): string {
     "Дата берётся из фразы, иначе сегодня. Вкладка месяца выбирается по дате.",
     "",
     "<b>Меню</b>",
+    `${SHEET_MENU.BALANCES} или /balance — остатки по картам из шапки таблицы`,
     `${SHEET_MENU.SUMMARY} или /summary — план и факт по блокам`,
     `${SHEET_MENU.UNDO} или /undo — вернуть ячейки как были`,
   ].join("\n");
@@ -128,5 +131,16 @@ export function formatMonthSummary(tab: string, summary: MonthSummary, currency:
     );
   }
   if (summary.left !== null) lines.push("", `Остаток (доходы − всё потраченное): <b>${formatMoney(summary.left, currency)}</b>`);
+  return lines.join("\n");
+}
+
+export function formatAccountBalances(tab: string, balances: AccountBalance[], currency: string): string {
+  const lines = [`💳 <b>Балансы</b> · ${escapeHtml(tab)}`, ""];
+  for (const balance of balances.filter((item) => !item.isTotal)) {
+    lines.push(`${escapeHtml(balance.name)}: <b>${formatMoney(balance.amount, currency)}</b>`);
+  }
+  const total = balances.find((item) => item.isTotal);
+  if (total) lines.push("", `Всего: <b>${formatMoney(total.amount, currency)}</b>`);
+  lines.push("", "<i>Цифры берутся из шапки таблицы как есть.</i>");
   return lines.join("\n");
 }

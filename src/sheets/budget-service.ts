@@ -1,6 +1,6 @@
 import type { BudgetIntent, BudgetItem, ParseContext } from "../ai/budget-intent.js";
 import type { SheetsClient } from "./client.js";
-import { detectLayout, existingNames, type CellValue, type Grid, type MonthLayout } from "./layout.js";
+import { detectAccountBalances, detectLayout, existingNames, type AccountBalance, type CellValue, type Grid, type MonthLayout } from "./layout.js";
 import { planWrite, PlanError, sameCellValue, type CellChange } from "./plan.js";
 import { summarizeMonth, type MonthSummary } from "./summary.js";
 import { resolveTab, tabNameForDate, todayIso } from "./tabs.js";
@@ -100,6 +100,19 @@ export class BudgetSheetService {
     if (!tab) throw new PlanError(`Нет вкладки «${tabNameForDate(today)}».`);
     const state = await this.loadTab(tab);
     return { tab, summary: summarizeMonth(state.layout, state.values) };
+  }
+
+  /** Card balances from the tiles at the top of the current month tab. */
+  async accountBalances(now: Date = new Date()): Promise<{ tab: string; balances: AccountBalance[] }> {
+    const today = todayIso(this.options.timeZone, now);
+    const tab = resolveTab(today, await this.client.listTabs());
+    if (!tab) throw new PlanError(`Нет вкладки «${tabNameForDate(today)}».`);
+    const { values } = await this.client.readTab(tab, this.readRange);
+    const balances = detectAccountBalances(values);
+    if (balances.length === 0) {
+      throw new PlanError("Не нашёл блок с остатками по картам вверху вкладки (UNICREDIT, REVOLUT, TOTAL…).");
+    }
+    return { tab, balances };
   }
 
   /** Re-reads each tab right before writing, so the plan reflects manual edits made since the preview. */

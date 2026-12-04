@@ -20,6 +20,7 @@ import {
   budgetUndoKeyboard,
   formatBudgetPreview,
   formatBudgetWritten,
+  formatAccountBalances,
   formatMonthSummary,
   hasProblems,
 } from "../ui/budget-screen.js";
@@ -214,6 +215,16 @@ export async function handleBudgetUndoLast(ctx: BotContext): Promise<void> {
   }
   const result = await undoBatch(ctx, batchId);
   await ctx.reply(result.text, { parse_mode: "HTML" });
+}
+
+export async function handleBudgetBalances(ctx: BotContext): Promise<void> {
+  await ctx.replyWithChatAction("typing").catch(() => undefined);
+  try {
+    const { tab, balances } = await getService().sheets.accountBalances();
+    await ctx.reply(formatAccountBalances(tab, balances, getEnv().DEFAULT_CURRENCY), { parse_mode: "HTML" });
+  } catch (error) {
+    await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
+  }
 }
 
 export async function handleBudgetSummary(ctx: BotContext): Promise<void> {

@@ -36,8 +36,33 @@ describe("sheet mode screens", () => {
     expect(text).toContain("Долги: блок не найден");
     expect(text).toContain("Остаток");
   });
-  it("help lists the two menu actions and the keyboard has two buttons", () => {
+  it("help lists the menu actions and the keyboard has three buttons", () => {
     expect(formatSheetHelp()).toContain("/undo");
-    expect(sheetMenuKeyboard().keyboard.flat()).toHaveLength(2);
+    expect(sheetMenuKeyboard().keyboard.flat()).toHaveLength(3);
+  });
+});
+
+import { detectAccountBalances } from "../../src/sheets/layout.js";
+import { formatAccountBalances } from "../../src/bot/ui/budget-screen.js";
+
+describe("account balances", () => {
+  it("reads card tiles and total from the header, not the block tiles", () => {
+    const { values } = buildMonthGrid();
+    const balances = detectAccountBalances(values);
+    expect(balances).toEqual([
+      { name: "UNICREDIT", amount: 4615, isTotal: false },
+      { name: "CREDIT AGR", amount: 2031.79, isTotal: false },
+      { name: "REVOLUT", amount: 1114, isTotal: false },
+      { name: "TOTAL", amount: 7760.79, isTotal: true },
+    ]);
+  });
+  it("returns nothing when there is no tile row", () => {
+    expect(detectAccountBalances([[]])).toEqual([]);
+    expect(detectAccountBalances([["INCOME", "REVOLUT"], [0, 5]])).toEqual([]);
+  });
+  it("formats cards and total", () => {
+    const text = formatAccountBalances("Dec 2026", detectAccountBalances(buildMonthGrid().values), "EUR");
+    expect(text).toContain("REVOLUT: <b>€1114.00</b>");
+    expect(text).toContain("Всего: <b>€7760.79</b>");
   });
 });
