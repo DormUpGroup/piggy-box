@@ -13,6 +13,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   INGESTION_TOKEN: z.string().min(16).optional(),
+  DB_KEEPALIVE_MINUTES: z.coerce.number().min(0).max(60).default(0),
   GOOGLE_SHEETS_SPREADSHEET_ID: z.string().min(1).optional(),
   GOOGLE_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
   SHEET_ACCOUNTS: z.string().default("Unicredit,Credit Agr,Revolut"),
@@ -46,6 +47,8 @@ export type Env = {
   PORT: number;
   NODE_ENV: "development" | "test" | "production";
   INGESTION_TOKEN?: string;
+  /** Minutes between SELECT 1 pings. 0 = off, so Neon can scale to zero. */
+  DB_KEEPALIVE_MINUTES: number;
   /** Present when the Google Sheet budget is configured. */
   SHEETS?: SheetsEnv;
 };
@@ -113,6 +116,7 @@ export function getEnv(): Env {
     DEFAULT_TIMEZONE: parsed.data.DEFAULT_TIMEZONE,
     PORT: parsed.data.PORT,
     NODE_ENV: parsed.data.NODE_ENV,
+    DB_KEEPALIVE_MINUTES: parsed.data.DB_KEEPALIVE_MINUTES,
     ...(parsed.data.INGESTION_TOKEN ? { INGESTION_TOKEN: parsed.data.INGESTION_TOKEN } : {}),
     ...(sheets ? { SHEETS: sheets } : {}),
   };

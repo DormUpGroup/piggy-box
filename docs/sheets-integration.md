@@ -50,6 +50,10 @@ In the template each PLANNED / ACTUAL header is merged over two cells: a narrow 
 
 Without these variables the bot behaves as before (old phrase parser).
 
+## Database connection drops
+
+Neon closes idle connections and scales to zero. Every Prisma query retries (0.3, 1, 3, 6 s): reads on a dropped connection, any query when the server could not be reached. A write that may already have run is not repeated. `prisma:error` lines in the log are warnings; unhandled errors are logged and the bot keeps running. `DB_KEEPALIVE_MINUTES` (default 0, off) pings the database to keep it awake, which uses Neon free compute hours.
+
 ## Limits
 
 - Pending previews live in memory for 30 minutes. A restart drops them and the message has to be resent.
