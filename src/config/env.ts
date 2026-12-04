@@ -15,7 +15,8 @@ const envSchema = z.object({
   INGESTION_TOKEN: z.string().min(16).optional(),
   GOOGLE_SHEETS_SPREADSHEET_ID: z.string().min(1).optional(),
   GOOGLE_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
-  SHEET_ACCOUNTS: z.string().default("Unicredit,Credit Agricole,Revolut"),
+  SHEET_ACCOUNTS: z.string().default("Unicredit,Credit Agr,Revolut"),
+  SHEET_DEFAULT_ACCOUNT: z.string().default("Unicredit"),
   DEEPSEEK_API_KEY: z.string().min(1).optional(),
   DEEPSEEK_BASE_URL: z.string().url().default("https://api.deepseek.com"),
   DEEPSEEK_MODEL: z.string().min(1).default("deepseek-chat"),
@@ -28,6 +29,7 @@ export type SheetsEnv = {
   spreadsheetId: string;
   serviceAccountKey: string;
   accounts: string[];
+  defaultAccount: string;
   deepseek: { apiKey: string; baseUrl: string; model: string };
   transcribe?: { apiKey: string; baseUrl: string; model: string };
 };
@@ -91,6 +93,7 @@ export function getEnv(): Env {
       ? {
           spreadsheetId: data.GOOGLE_SHEETS_SPREADSHEET_ID,
           serviceAccountKey: data.GOOGLE_SERVICE_ACCOUNT_KEY,
+          defaultAccount: data.SHEET_DEFAULT_ACCOUNT.trim(),
           accounts: data.SHEET_ACCOUNTS.split(",").map((name) => name.trim()).filter(Boolean),
           deepseek: { apiKey: data.DEEPSEEK_API_KEY, baseUrl: data.DEEPSEEK_BASE_URL, model: data.DEEPSEEK_MODEL },
           ...(data.GROQ_API_KEY

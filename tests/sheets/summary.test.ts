@@ -50,10 +50,10 @@ describe("account balances", () => {
     const { values } = buildMonthGrid();
     const balances = detectAccountBalances(values);
     expect(balances).toEqual([
-      { name: "UNICREDIT", amount: 4615, isTotal: false },
-      { name: "CREDIT AGR", amount: 2031.79, isTotal: false },
-      { name: "REVOLUT", amount: 1114, isTotal: false },
-      { name: "TOTAL", amount: 7760.79, isTotal: true },
+      { name: "UNICREDIT", amount: 4615, isTotal: false, row: 4, col: 33 },
+      { name: "CREDIT AGR", amount: 2031.79, isTotal: false, row: 4, col: 35 },
+      { name: "REVOLUT", amount: 1114, isTotal: false, row: 4, col: 37 },
+      { name: "TOTAL", amount: 7760.79, isTotal: true, row: 4, col: 39 },
     ]);
   });
   it("returns nothing when there is no tile row", () => {

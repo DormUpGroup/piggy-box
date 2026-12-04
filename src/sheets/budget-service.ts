@@ -1,5 +1,6 @@
 import type { BudgetIntent, BudgetItem, ParseContext } from "../ai/budget-intent.js";
 import type { SheetsClient } from "./client.js";
+import { BALANCE_SIGN, matchCard, planBalanceChanges, previewBalance, type BalancePreview } from "./cards.js";
 import { detectAccountBalances, detectLayout, existingNames, type AccountBalance, type CellValue, type Grid, type MonthLayout } from "./layout.js";
 import { planWrite, PlanError, sameCellValue, type CellChange } from "./plan.js";
 import { summarizeMonth, type MonthSummary } from "./summary.js";
@@ -9,6 +10,8 @@ export type BudgetServiceOptions = {
   timeZone: string;
   currency: string;
   accounts: string[];
+  /** Card charged when the message names none. Matched against the header tiles by name. */
+  defaultAccount?: string;
   /** Range read from each month tab. The template fits in A1:BB200. */
   readRange?: string;
 };
@@ -16,6 +19,8 @@ export type BudgetServiceOptions = {
 export type PreparedItem = {
   item: BudgetItem;
   tab: string | null;
+  /** How the card balance tile will move. Absent when there is nothing to update. */
+  balance?: BalancePreview;
   /** Why this item cannot be written. Shown in the preview; confirm stays off while any item has one. */
   problem?: string;
 };
@@ -34,7 +39,7 @@ export type WrittenItem = {
 
 export type Parser = (text: string, ctx: ParseContext) => Promise<BudgetIntent>;
 
-type TabState = { layout: MonthLayout; values: Grid; formulas: Grid };
+type TabState = { layout: MonthLayout; values: Grid; formulas: Grid; tiles: AccountBalance[] };
 
 export class BudgetSheetService {
   private readonly readRange: string;
@@ -48,7 +53,7 @@ export class BudgetSheetService {
 
   private async loadTab(tab: string): Promise<TabState> {
     const { values, formulas } = await this.client.readTab(tab, this.readRange);
-    return { layout: detectLayout(values), values, formulas };
+    return { layout: detectLayout(values), values, formulas, tiles: detectAccountBalances(values) };
   }
 
   async prepare(text: string, parse: Parser, now: Date = new Date()): Promise<Prepared> {
@@ -61,7 +66,7 @@ export class BudgetSheetService {
       today,
       timeZone: this.options.timeZone,
       currency: this.options.currency,
-      accounts: this.options.accounts,
+      accounts: current && current.tiles.length > 0 ? current.tiles.filter((t) => !t.isTotal).map((t) => t.name) : this.options.accounts,
       existingNames: current ? existingNames(current.layout, current.values) : {},
     });
 
@@ -88,7 +93,7 @@ export class BudgetSheetService {
         items.push({ item, tab, problem: `На вкладке «${tab}» не найден блок ${item.block.toUpperCase()}` });
         continue;
       }
-      items.push({ item, tab });
+      items.push(this.withBalance({ item, tab }, tab === currentTab ? current : null));
     }
     return { intent, items };
   }
@@ -100,6 +105,26 @@ export class BudgetSheetService {
     if (!tab) throw new PlanError(`Нет вкладки «${tabNameForDate(today)}».`);
     const state = await this.loadTab(tab);
     return { tab, summary: summarizeMonth(state.layout, state.values) };
+  }
+
+  /**
+   * Card balances only move for entries on the current month tab. Each month tab has its own tiles,
+   * and the bot does not guess how they carry over.
+   */
+  private withBalance(prepared: PreparedItem, state: TabState | null): PreparedItem {
+    const { item } = prepared;
+    if (!state || state.tiles.length === 0 || item.column !== "actual") return prepared;
+
+    const card = matchCard(item.account || this.options.defaultAccount, state.tiles);
+    if (!card) {
+      if (item.account) {
+        const known = state.tiles.filter((tile) => !tile.isTotal).map((tile) => tile.name).join(", ");
+        return { ...prepared, problem: `Не нашёл карту «${item.account}» в шапке таблицы (там: ${known})` };
+      }
+      return prepared;
+    }
+    const delta = Math.round(BALANCE_SIGN[item.block] * item.amount * 100) / 100;
+    return { ...prepared, balance: previewBalance(card, delta, state.values, state.formulas) };
   }
 
   /** Card balances from the tiles at the top of the current month tab. */
@@ -117,17 +142,18 @@ export class BudgetSheetService {
 
   /** Re-reads each tab right before writing, so the plan reflects manual edits made since the preview. */
   async commit(items: PreparedItem[]): Promise<WrittenItem[]> {
-    const byTab = new Map<string, BudgetItem[]>();
+    const byTab = new Map<string, PreparedItem[]>();
     for (const prepared of items) {
       if (prepared.problem || !prepared.tab) throw new PlanError(prepared.problem ?? "Нет вкладки");
-      byTab.set(prepared.tab, [...(byTab.get(prepared.tab) ?? []), prepared.item]);
+      byTab.set(prepared.tab, [...(byTab.get(prepared.tab) ?? []), prepared]);
     }
 
     const written: WrittenItem[] = [];
     for (const [tab, tabItems] of byTab) {
       const state = await this.loadTab(tab);
       const tabWritten: WrittenItem[] = [];
-      for (const item of tabItems) {
+      for (const prepared of tabItems) {
+        const item = prepared.item;
         const block = state.layout[item.block];
         if (!block) throw new PlanError(`На вкладке «${tab}» не найден блок ${item.block.toUpperCase()}`);
         const plan = planWrite(block, state.values, state.formulas, {
@@ -137,12 +163,17 @@ export class BudgetSheetService {
           date: item.date,
           column: item.column,
         });
+        const changes = [...plan.changes];
+        if (prepared.balance && !prepared.balance.skip) {
+          const tile = state.tiles.find((candidate) => !candidate.isTotal && candidate.name === prepared.balance!.card);
+          if (tile) changes.push(...planBalanceChanges(state.tiles, tile, prepared.balance.delta, state.values, state.formulas));
+        }
         // Apply to the local copy so the next item in the same message sees this row as taken.
-        for (const change of plan.changes) {
+        for (const change of changes) {
           setCell(state.values, change.row, change.col, change.after);
           setCell(state.formulas, change.row, change.col, change.after);
         }
-        tabWritten.push({ item, tab, label: plan.label, changes: plan.changes });
+        tabWritten.push({ item, tab, label: plan.label, changes });
       }
       await this.client.writeCells(
         tab,

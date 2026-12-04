@@ -15,7 +15,7 @@ export type CellChange = {
   a1: string;
   row: number;
   col: number;
-  kind: "name" | "amount" | "checkbox" | "date";
+  kind: "name" | "amount" | "checkbox" | "date" | "balance";
   /** What the cell held before, formula text included. Used for undo. */
   before: CellValue;
   after: string | number | boolean;

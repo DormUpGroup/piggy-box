@@ -57,7 +57,7 @@ Rules:
 - currency: ISO 4217 code. If the message names no currency, use ${ctx.currency}.
 - date: YYYY-MM-DD. Resolve "вчера", "позавчера", "3 декабря", "в пятницу" relative to today. If no date is said, use today.
 - column: "planned" only when the person sets a plan or budget ("запланируй", "бюджет на", "plan"); otherwise "actual".
-- account: one of the accounts above if the message mentions it (Revolut, Unicredit, Crédit Agricole...), else null.
+- account: the account from the list above that the message names (spelling variants and Russian/Italian forms count: "ревolut", "Crédit Agricole" for "Credit Agr"), else null. Never invent one; null means the default card.
 - Several purchases in one message become several items.
 - If the message is not about money, or the amount is missing or ambiguous, return {"items":[],"clarification":"<short question in the user's language>"}.`;
 }

@@ -31,7 +31,7 @@ Remove the sheet variables and the old menu comes back.
 - **expense**: a new row each time, name `03.12 Кофе`, amount in ACTUAL. If you add a `DATE` header to the Expense header row, the date goes there and the name stays plain.
 - **income / bill / savings / debt**: the row with the same name gets the amount added to ACTUAL (planned is replaced). Otherwise a free row is used. Bills also get the checkbox ticked.
 - A cell that holds a formula is never overwritten. Text starting with `=`, `+`, `-`, `@` is stripped so it cannot become a formula.
-- Account balances at the top (Unicredit, Credit Agr, Revolut) are not touched yet. The account named in a message is only shown in the preview.
+- **Card balances.** The tiles at the top (UNICREDIT, CREDIT AGR, REVOLUT, TOTAL) are plain numbers, so the bot moves them. Income adds to a card; expense, bill, savings and debt subtract. The card is the one named in the message, otherwise `SHEET_DEFAULT_ACCOUNT` (Unicredit). TOTAL moves too when it is a plain number. Only ACTUAL entries move balances, planned ones do not, and only on the current month tab (each tab has its own tiles). A tile that holds a formula is never written, the preview says so. An unknown card name blocks the write. Undo restores the balances.
 
 ## Setup
 

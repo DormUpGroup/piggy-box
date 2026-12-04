@@ -56,6 +56,7 @@ function getService(): { env: SheetsEnv; sheets: BudgetSheetService } {
       timeZone: env.DEFAULT_TIMEZONE,
       currency: env.DEFAULT_CURRENCY,
       accounts: env.SHEETS.accounts,
+      defaultAccount: env.SHEETS.defaultAccount,
     }),
   };
   return service;

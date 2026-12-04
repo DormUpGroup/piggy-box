@@ -165,7 +165,8 @@ export function existingNames(layout: MonthLayout, grid: Grid): Partial<Record<B
   return out;
 }
 
-export type AccountBalance = { name: string; amount: number; isTotal: boolean };
+/** `row` and `col` point at the cell that holds the amount (zero-based). */
+export type AccountBalance = { name: string; amount: number; isTotal: boolean; row: number; col: number };
 
 /**
  * The tiles at the top of the tab: INCOME, EXPENSES, BILLS... followed by one tile per card and TOTAL.
@@ -186,7 +187,7 @@ export function detectAccountBalances(grid: Grid): AccountBalance[] {
       if (LABELS[label]) return;
       const below = cellAt(grid, r + 1, c);
       if (typeof below !== "number" || !Number.isFinite(below)) return;
-      out.push({ name: value.trim(), amount: Math.round(below * 100) / 100, isTotal: label === "TOTAL" });
+      out.push({ name: value.trim(), amount: Math.round(below * 100) / 100, isTotal: label === "TOTAL", row: r + 1, col: c });
     });
     return out;
   }

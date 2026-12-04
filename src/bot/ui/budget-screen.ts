@@ -2,6 +2,7 @@ import { InlineKeyboard, Keyboard } from "grammy";
 import type { BudgetItem } from "../../ai/budget-intent.js";
 import type { PreparedItem, WrittenItem } from "../../sheets/budget-service.js";
 import type { BlockKind } from "../../sheets/layout.js";
+import type { BalancePreview } from "../../sheets/cards.js";
 import type { AccountBalance } from "../../sheets/layout.js";
 import type { MonthSummary } from "../../sheets/summary.js";
 import { escapeHtml } from "./html.js";
@@ -29,6 +30,13 @@ function itemLine(item: BudgetItem): string {
   return `${BLOCK_LABEL[item.block]}${plan} · <b>${escapeHtml(item.name)}</b> — ${formatMoney(item.amount, item.currency)}`;
 }
 
+function formatBalanceLine(balance: BalancePreview, currency: string): string {
+  const sign = balance.delta >= 0 ? "+" : "−";
+  const move = `${sign}${formatMoney(Math.abs(balance.delta), currency)}`;
+  if (balance.skip) return `💳 ${escapeHtml(balance.card)} ${move} · ${escapeHtml(balance.skip)}`;
+  return `💳 ${escapeHtml(balance.card)} ${move} · ${formatMoney(balance.before ?? 0, currency)} → ${formatMoney(balance.after ?? 0, currency)}`;
+}
+
 export function hasProblems(items: PreparedItem[]): boolean {
   return items.some((item) => Boolean(item.problem));
 }
@@ -43,6 +51,7 @@ export function formatBudgetPreview(items: PreparedItem[], transcript?: string):
     if (item.account) meta.push(`счёт ${escapeHtml(item.account)}`);
     lines.push(`${index + 1}. ${itemLine(item)}`);
     lines.push(`    ${meta.filter(Boolean).join(" · ")}`);
+    if (prepared.balance) lines.push(`    ${formatBalanceLine(prepared.balance, item.currency)}`);
     if (prepared.problem) lines.push(`    ⚠️ ${escapeHtml(prepared.problem)}`);
   });
   if (hasProblems(items)) {
