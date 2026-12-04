@@ -51,17 +51,41 @@ function findRowByName(block: BlockLayout, values: Grid, name: string): number |
   return undefined;
 }
 
+/**
+ * True when a cell holds something a person put there. Currency-format leftovers ("€", "€ -", 0, an
+ * unticked checkbox) do not count: the template shows "€" in empty Planned / Actual cells.
+ */
+export function hasContent(value: CellValue): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "boolean") return value;
+  const stripped = value.replace(/[€$£₪¥\s\u00a0,.\-–—0]/g, "");
+  return stripped.length > 0;
+}
+
+function isEmptyRow(block: BlockLayout, values: Grid, row: number): boolean {
+  return (
+    !hasContent(cellAt(values, row, block.nameCol)) &&
+    !hasContent(cellAt(values, row, block.plannedCol)) &&
+    !hasContent(cellAt(values, row, block.actualCol))
+  );
+}
+
 function findEmptyRow(block: BlockLayout, values: Grid): number | undefined {
   for (let r = block.firstDataRow; r <= block.lastDataRow; r += 1) {
-    if (
-      isBlank(cellAt(values, r, block.nameCol)) &&
-      isBlank(cellAt(values, r, block.actualCol)) &&
-      isBlank(cellAt(values, r, block.plannedCol))
-    ) {
-      return r;
-    }
+    if (isEmptyRow(block, values, r)) return r;
   }
   return undefined;
+}
+
+/** Facts for the "no free rows" message, so a wrong detection is visible instead of a guess. */
+function describeBlock(block: BlockLayout, values: Grid): string {
+  const range = `строки ${block.firstDataRow + 1}–${block.lastDataRow + 1}, колонки ${cellA1(0, block.nameCol).replace(/\d+/, "")}/${cellA1(0, block.plannedCol).replace(/\d+/, "")}/${cellA1(0, block.actualCol).replace(/\d+/, "")} (название/план/факт)`;
+  const first = block.firstDataRow;
+  const sample = [block.nameCol, block.plannedCol, block.actualCol]
+    .map((col) => `${cellA1(first, col)}=${JSON.stringify(cellAt(values, first, col))}`)
+    .join(", ");
+  return `Блок ${block.kind.toUpperCase()}: ${range}. Первая строка: ${sample}.`;
 }
 
 /** Stops text from being read as a formula when written with USER_ENTERED. */
@@ -120,7 +144,7 @@ export function planWrite(block: BlockLayout, values: Grid, formulas: Grid, entr
 
   const row = findEmptyRow(block, values);
   if (row === undefined) {
-    throw new PlanError("В блоке нет свободных строк. Добавь строки в шаблон или почисти месяц.");
+    throw new PlanError(`В блоке нет свободных строк. Добавь строки в шаблон или почисти месяц. ${describeBlock(block, values)}`);
   }
 
   const name = safeText(entry.name);

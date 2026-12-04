@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectLayout } from "../../src/sheets/layout.js";
-import { planWrite, PlanError, safeText, sameCellValue, type SheetEntry } from "../../src/sheets/plan.js";
+import { hasContent, planWrite, PlanError, safeText, sameCellValue, type SheetEntry } from "../../src/sheets/plan.js";
 import { buildMonthGrid } from "./fixture.js";
 
 function setup(options: { expenseDateColumn?: boolean } = {}) {
@@ -136,5 +136,71 @@ describe("sameCellValue", () => {
     expect(sameCellValue("3.50", 3.5)).toBe(true);
     expect(sameCellValue(null, "")).toBe(true);
     expect(sameCellValue(4, 3.5)).toBe(false);
+  });
+});
+
+describe("empty rows with currency formatting", () => {
+  const fillTemplateRows = (values: ReturnType<typeof setup>["values"], block: { firstDataRow: number; lastDataRow: number; plannedCol: number; actualCol: number; nameCol: number }, filler: unknown) => {
+    for (let r = block.firstDataRow; r <= block.lastDataRow; r += 1) {
+      values[r]![block.plannedCol] = filler as never;
+      values[r]![block.actualCol] = filler as never;
+      values[r]![block.nameCol] = "" as never;
+    }
+  };
+
+  it.each([
+    ["€", "€"],
+    ["€ -", "€ -"],
+    ["zero", 0],
+    ["empty string", ""],
+    ["nbsp euro", "\u00a0€\u00a0"],
+  ])("treats %s in Planned/Actual as empty", (_label, filler) => {
+    const { layout, values, formulas } = setup();
+    const block = layout.expense!;
+    fillTemplateRows(values, block, filler);
+    const plan = planWrite(block, values, formulas, coffee);
+    expect(plan.row).toBe(block.firstDataRow);
+  });
+
+  it("still sees a real entry among formatted empties", () => {
+    const { layout, values, formulas } = setup();
+    const block = layout.expense!;
+    fillTemplateRows(values, block, "€");
+    values[block.firstDataRow]![block.nameCol] = "03.12 Такси";
+    values[block.firstDataRow]![block.actualCol] = 12;
+    expect(planWrite(block, values, formulas, coffee).row).toBe(block.firstDataRow + 1);
+  });
+
+  it("a formatted bill row with an unticked checkbox is free", () => {
+    const { layout, values, formulas } = setup();
+    const block = layout.bill!;
+    for (let r = 26; r <= block.lastDataRow; r += 1) {
+      values[r]![block.plannedCol] = "€";
+      values[r]![block.actualCol] = "€";
+    }
+    const plan = planWrite(block, values, formulas, { block: "bill", name: "Gym", amountCents: 3000, date: "2026-12-04", column: "actual" });
+    expect(plan.row).toBe(26);
+  });
+
+  it("explains where it looked when a block is really full", () => {
+    const { layout, values, formulas } = setup();
+    const block = layout.savings!;
+    for (let r = block.firstDataRow; r <= block.lastDataRow; r += 1) values[r]![block.nameCol] = `row${r}`;
+    expect(() =>
+      planWrite(block, values, formulas, { block: "savings", name: "Fund", amountCents: 100, date: "2026-12-04", column: "actual" }),
+    ).toThrow(/Блок SAVINGS: строки 24–36/);
+  });
+});
+
+describe("hasContent", () => {
+  it("ignores currency leftovers and counts real values", () => {
+    expect(hasContent("€")).toBe(false);
+    expect(hasContent(" € - ")).toBe(false);
+    expect(hasContent(0)).toBe(false);
+    expect(hasContent(false)).toBe(false);
+    expect(hasContent(5)).toBe(true);
+    expect(hasContent("Кофе")).toBe(true);
+    expect(hasContent("€5")).toBe(true);
+    expect(hasContent(true)).toBe(true);
   });
 });
