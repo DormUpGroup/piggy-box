@@ -123,7 +123,8 @@ export function formatSheetHelp(): string {
     "",
     "<b>Меню</b>",
     `${SHEET_MENU.BALANCES} или /balance — остатки по картам из шапки таблицы`,
-    `${SHEET_MENU.SUMMARY} или /summary — план и факт по блокам`,
+    `${SHEET_MENU.SUMMARY} или /summary — план и факт по блокам и анализ трат`,
+    "/analysis или «анализ за неделю», «анализ за ноябрь» — на что ушли деньги за период",
     `${SHEET_MENU.UNDO} или /undo — вернуть ячейки как были`,
   ].join("\n");
 }

@@ -65,3 +65,33 @@ export async function parseBudgetMessage(
   if (!content) throw new AiParseError("DeepSeek вернул пустой ответ");
   return validateIntent(extractJson(content));
 }
+
+/** One chat call that must return a JSON object. Used for classification and short insights. */
+export async function callDeepSeekJson(
+  system: string,
+  user: string,
+  config: DeepSeekConfig,
+  fetchImpl: typeof fetch = fetch,
+  maxTokens = 800,
+): Promise<unknown> {
+  const response = await fetchImpl(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${config.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: config.model,
+      temperature: 0,
+      max_tokens: maxTokens,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!response.ok) throw new AiParseError(`DeepSeek ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+  const content = body.choices?.[0]?.message?.content;
+  if (!content) throw new AiParseError("DeepSeek вернул пустой ответ");
+  return extractJson(content);
+}

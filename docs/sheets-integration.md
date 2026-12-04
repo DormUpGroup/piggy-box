@@ -26,6 +26,16 @@ When the three sheet variables are set, the old ledger commands (/balance, /acco
 
 Remove the sheet variables and the old menu comes back.
 
+## Spending analysis
+
+"📊 Итоги месяца" sends the plan/actual summary, then the analysis. `/analysis`, or a message like «анализ за неделю», «анализ за ноябрь», «прошлый месяц», covers other periods (a month that is later than the current one means last year's).
+
+- Source: Expense rows (amount from ACTUAL, date from the `DD.MM` name prefix or a DATE column) and Bills. Bills are one fixed category; averages and the forecast use variable spending only.
+- The header states the period with dates, the days counted, up to which date the data goes (today, or the whole month for a past one), the last dated expense and how many rows were counted.
+- DeepSeek sorts each label into a category once; answers are cached per label in the `CategoryCache` table (run `npm run db:migrate`). If it fails the label shows as "Другое" and is retried next time.
+- Shown: categories with share and amount, the three largest expenses, daily average, end-of-month forecast (from 3 expenses), plan vs actual, previous month over the same days.
+- With fewer than 5 expenses the report says the sample is too small and writes no observations. Observations (at most 3) are written by DeepSeek from the computed numbers only.
+
 ## Voice and unclear words
 
 Whisper gets `language` (`TRANSCRIBE_LANGUAGE`, default `ru`, `auto` to let it guess) and a vocabulary prompt: card names from the sheet header, `TRANSCRIBE_HINTS` (places and shops you say often) and the block names. A message with an amount is always a record: an unknown word becomes the name as heard and the block defaults to expense. The bot asks a question only when there is no amount. The preview shows the transcript and a "✏️ Изменить название" button; send the new name as the next message.

@@ -1,5 +1,7 @@
 import type { BudgetIntent, BudgetItem, ParseContext } from "../ai/budget-intent.js";
 import type { SheetsClient } from "./client.js";
+import { extractEntries, sumPlanned, type SpendEntry } from "../analysis/entries.js";
+import { pad2 } from "../analysis/period.js";
 import { cellA1 } from "./a1.js";
 import { BALANCE_SIGN, matchCard, planBalanceChanges, previewBalance, type BalancePreview } from "./cards.js";
 import { BLOCK_KINDS, detectAccountBalances, detectLayout, existingNames, type AccountBalance, type CellValue, type Grid, type MonthLayout } from "./layout.js";
@@ -129,6 +131,22 @@ export class BudgetSheetService {
     }
     const delta = Math.round(BALANCE_SIGN[item.block] * item.amount * 100) / 100;
     return { ...prepared, balance: previewBalance(card, delta, state.values, state.formulas) };
+  }
+
+  /** Paid expenses and bills of one month, or null when the tab does not exist. */
+  async readSpending(
+    year: number,
+    month: number,
+  ): Promise<{ tab: string; entries: SpendEntry[]; planExpense: number; planBills: number } | null> {
+    const tab = resolveTab(`${year}-${pad2(month)}-01`, await this.client.listTabs());
+    if (!tab) return null;
+    const state = await this.loadTab(tab);
+    return {
+      tab,
+      entries: extractEntries(state.layout, state.values, year),
+      planExpense: sumPlanned(state.layout.expense, state.values),
+      planBills: sumPlanned(state.layout.bill, state.values),
+    };
   }
 
   /** What the bot found on the current tab, for /debug_sheet. */

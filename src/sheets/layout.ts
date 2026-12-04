@@ -202,6 +202,11 @@ export function parseMoneyCell(value: CellValue): number | null {
   return negative ? -parsed : parsed;
 }
 
+/** True for text that is more than currency leftovers ("€", "-", "0"). */
+export function hasContentText(value: string): boolean {
+  return value.replace(/[€$£₪¥\s\u00a0,.\-–—0]/g, "").length > 0;
+}
+
 const TILE_SEARCH_ROWS = 12;
 const TILE_VALUE_ROWS_BELOW = 4;
 

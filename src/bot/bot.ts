@@ -42,6 +42,7 @@ import { formatSheetHelp, formatSheetStart, SHEET_MENU, sheetMenuKeyboard } from
 import { handleReviewBind, handleReviewPick, handleSources } from "./handlers/sources.js";
 import {
   handleBudgetCancel,
+  handleAnalysis,
   handleBudgetBalances,
   handleBudgetConfirm,
   handleBudgetDebug,
@@ -73,9 +74,13 @@ export function createBot(): Bot<BotContext> {
     bot.command("debug_sheet", (ctx) => handleBudgetDebug(ctx));
     bot.command("balance", (ctx) => handleBudgetBalances(ctx));
     bot.command("summary", (ctx) => handleBudgetSummary(ctx));
+    bot.command("analysis", (ctx) => handleAnalysis(ctx, String(ctx.match ?? "")));
     bot.command("undo", (ctx) => handleBudgetUndoLast(ctx));
     bot.hears(SHEET_MENU.BALANCES, (ctx) => handleBudgetBalances(ctx));
-    bot.hears(SHEET_MENU.SUMMARY, (ctx) => handleBudgetSummary(ctx));
+    bot.hears(SHEET_MENU.SUMMARY, async (ctx) => {
+      await handleBudgetSummary(ctx);
+      await handleAnalysis(ctx, "");
+    });
     bot.hears(SHEET_MENU.UNDO, (ctx) => handleBudgetUndoLast(ctx));
   } else {
     bot.command("start", async (ctx) => {

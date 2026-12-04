@@ -13,6 +13,12 @@ import {
   markSheetBatchUndone,
   recordSheetWrites,
 } from "../../domain/sheet-journal.js";
+import { buildReport } from "../../analysis/report.js";
+import { deepSeekClassifier } from "../../analysis/classify.js";
+import { deepSeekInsights } from "../../analysis/insights.js";
+import { dbCategoryCache } from "../../domain/category-cache.js";
+import { todayIso } from "../../sheets/tabs.js";
+import { formatAnalysis } from "../ui/analysis-screen.js";
 import { renameItem } from "../rename.js";
 import type { BotContext } from "../middleware/auth.js";
 import { escapeHtml } from "../ui/html.js";
@@ -85,6 +91,11 @@ function userMessage(error: unknown): string {
 
 export async function handleBudgetText(ctx: BotContext, text: string, transcript?: string): Promise<void> {
   if (!transcript && (await tryApplyRename(ctx, text))) return;
+  const analysis = analysisRequest(text);
+  if (analysis !== null) {
+    await handleAnalysis(ctx, analysis);
+    return;
+  }
   const { env, sheets } = getService();
   await ctx.replyWithChatAction("typing").catch(() => undefined);
 
@@ -306,6 +317,35 @@ export async function handleBudgetDebug(ctx: BotContext): Promise<void> {
   } catch (error) {
     await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
   }
+}
+
+/** Spending analysis for a period given as text: "", "за неделю", "за ноябрь". */
+export async function handleAnalysis(ctx: BotContext, request: string): Promise<void> {
+  await ctx.replyWithChatAction("typing").catch(() => undefined);
+  const { env, sheets } = getService();
+  const global = getEnv();
+  try {
+    const report = await buildReport({
+      request,
+      today: todayIso(global.DEFAULT_TIMEZONE),
+      source: sheets,
+      cache: dbCategoryCache(ctx.dbUserId),
+      classify: deepSeekClassifier(env.deepseek),
+      insights: deepSeekInsights(env.deepseek),
+    });
+    await ctx.reply(formatAnalysis(report.analysis, report.insights, global.DEFAULT_CURRENCY, report.missingTabs), {
+      parse_mode: "HTML",
+    });
+  } catch (error) {
+    await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
+  }
+}
+
+/** "анализ", "анализ за неделю", "analysis nov". Returns the period text, or null when it is not an analysis request. */
+export function analysisRequest(text: string): string | null {
+  // \b only knows ASCII letters, so the word end is checked by hand.
+  const match = /^\s*(анализ|аналитика|analysis|разбор\s+трат)(?=$|[\s:,.!-])[\s:,.!-]*(.*)$/i.exec(text);
+  return match ? (match[2] ?? "").trim() : null;
 }
 
 export async function handleBudgetSummary(ctx: BotContext): Promise<void> {

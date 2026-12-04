@@ -102,6 +102,7 @@ model User {
   sourceEvents       SourceEvent[]
   accountSourceMaps  AccountSourceMap[]
   sheetWrites        SheetWrite[]
+  categoryCache      CategoryCache[]
 }
 
 model UserSettings {
@@ -404,4 +405,17 @@ model SheetWrite {
 
   @@index([userId, createdAt])
   @@index([batchId])
+}
+
+/// Spending label -> category, so DeepSeek classifies each label once.
+model CategoryCache {
+  id        String   @id @default(cuid())
+  userId    String
+  nameKey   String
+  category  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, nameKey])
 }
