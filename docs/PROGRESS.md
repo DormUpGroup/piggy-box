@@ -23,6 +23,10 @@
 
 Семантика снимков: [ledger-semantics.md](ledger-semantics.md).
 
+## Google-таблица
+
+Текст и голос через DeepSeek в таблицу бюджета, с подтверждением и откатом. Описание: [sheets-integration.md](sheets-integration.md). Покрыто юнит-тестами на подставных ответах Google, DeepSeek и Groq. На настоящей таблице, ключе и API не запускалось.
+
 ## Запланировано
 
 - Проверка Apple Shortcuts и Android Notification Bridge на реальном устройстве. Контракт API есть, приложения нет.

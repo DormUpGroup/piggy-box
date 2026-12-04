@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { isReadOperation, retryDb } from "./retry.js";
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
@@ -17,13 +18,31 @@ function runtimeDatabaseUrl(): string | undefined {
 
 const databaseUrl = runtimeDatabaseUrl();
 
-export const prisma =
+const base =
   globalForPrisma.prisma ??
   new PrismaClient({
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
     ...(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : {}),
   });
 
+/**
+ * Every query retries when Neon dropped the connection. Typed as PrismaClient on purpose: the
+ * extension only wraps `query`, it does not change the client's shape.
+ */
+export const prisma = base.$extends({
+  query: {
+    $allOperations({ operation, args, query }) {
+      return retryDb(() => query(args), {
+        readOnly: isReadOperation(operation),
+        onRetry: (error, attempt) => {
+          const code = (error as { code?: string }).code ?? "connection error";
+          console.warn(`Database ${code}, retry ${attempt}`);
+        },
+      });
+    },
+  },
+}) as unknown as PrismaClient;
+
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.prisma = base;
 }

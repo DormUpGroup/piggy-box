@@ -2,11 +2,12 @@ import { getEnv } from "./config/env.js";
 import { createBot } from "./bot/bot.js";
 import { createHealthServer } from "./http/server.js";
 import { prisma } from "./db/prisma.js";
+import { retryDb } from "./db/retry.js";
 
 async function main() {
   const env = getEnv();
 
-  await prisma.$connect();
+  await retryDb(() => prisma.$connect(), { readOnly: false, onRetry: (_e, n) => console.warn(`Database not reachable yet, retry ${n}`) });
   console.log("Connected to database");
 
   const bot = createBot();
@@ -18,10 +19,12 @@ async function main() {
     },
   });
   console.log("Starting Telegram bot (long polling)…");
-  const keepalive = setInterval(() => {
-    void prisma.$queryRaw`SELECT 1`.catch(() => undefined);
-  }, 4 * 60 * 1000);
-  keepalive.unref();
+  if (env.DB_KEEPALIVE_MINUTES > 0) {
+    const keepalive = setInterval(() => {
+      void prisma.$queryRaw`SELECT 1`.catch((error) => console.warn("Keepalive ping failed:", errorSummary(error)));
+    }, env.DB_KEEPALIVE_MINUTES * 60 * 1000);
+    keepalive.unref();
+  }
 
   await bot.start({
     onStart: (info) => {
@@ -36,11 +39,23 @@ main().catch(async (error) => {
   process.exit(1);
 });
 
-async function shutdown() {
-  console.log("Shutting down…");
+async function shutdown(signal: string) {
+  console.log(`Shutting down (${signal})…`);
   await prisma.$disconnect().catch(() => undefined);
   process.exit(0);
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+function errorSummary(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message.split("\n")[0]}` : String(error);
+}
+
+// A dropped database connection or a bug in one handler must not stop the bot.
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection (continuing):", reason);
+});
+process.on("uncaughtException", (error) => {
+  console.error("Uncaught exception (continuing):", error);
+});

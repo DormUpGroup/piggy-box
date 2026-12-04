@@ -5,7 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "prisma generate",
     "dev": "tsx watch src/index.ts",
+    "prestart": "prisma generate",
     "start": "node dist/index.js",
     "build": "tsc",
     "test": "vitest run",
@@ -13,7 +15,7 @@
     "test:unit": "vitest run tests/finance",
     "test:integration": "vitest run tests/integration",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy",
+    "db:migrate": "prisma generate && prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",

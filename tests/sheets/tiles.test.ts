@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import type { MergeRange } from "../../src/sheets/client.js";
+import { detectAccountBalances, parseMoneyCell, type Grid } from "../../src/sheets/layout.js";
+
+/**
+ * Header like the real template. Labels sit in row 3 (index 2), merged over rows 3-4 and two columns;
+ * values sit two rows lower, top-left of a merge over rows 5-6.
+ * Block tiles first (INCOME..DEBT), then UNICREDIT, CREDIT AGR, REVOLUT, TOTAL.
+ */
+function buildHeader(valueAsText = false): { grid: Grid; merges: MergeRange[] } {
+  const grid: Grid = Array.from({ length: 12 }, () => Array<null | string | number>(60).fill(null));
+  const merges: MergeRange[] = [];
+  const tile = (col: number, label: string, value: number) => {
+    grid[2]![col] = label;
+    grid[4]![col] = valueAsText ? `€${value.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : value;
+    merges.push({ startRow: 2, endRow: 4, startCol: col, endCol: col + 2 });
+    merges.push({ startRow: 4, endRow: 6, startCol: col, endCol: col + 2 });
+  };
+  tile(10, " I N C O M E ", 0);
+  tile(14, "EXPENSES", 0);
+  tile(18, "BILLS", 659.9);
+  tile(22, "SAVINGS", 200);
+  tile(26, "DEBT", 0);
+  tile(30, "UNICREDIT", 4615);
+  tile(34, "Credit  Agr", 2031.79);
+  tile(38, "REVOLUT", 1114);
+  tile(42, "TOTAL", 7760.79);
+  return { grid, merges };
+}
+
+describe("account tiles in a merged header", () => {
+  it.each([
+    ["numbers, with merges", false, true],
+    ["numbers, no merge info", false, false],
+    ["text like €4,615.00, with merges", true, true],
+  ])("finds all cards and TOTAL: %s", (_label, asText, useMerges) => {
+    const { grid, merges } = buildHeader(asText);
+    const tiles = detectAccountBalances(grid, useMerges ? merges : []);
+    expect(tiles.map((t) => [t.name, t.amount, t.isTotal])).toEqual([
+      ["UNICREDIT", 4615, false],
+      ["Credit Agr", 2031.79, false],
+      ["REVOLUT", 1114, false],
+      ["TOTAL", 7760.79, true],
+    ]);
+  });
+
+  it("points at the value cell, the top-left of the merged value", () => {
+    const { grid, merges } = buildHeader();
+    const unicredit = detectAccountBalances(grid, merges)[0]!;
+    expect(unicredit).toMatchObject({ row: 4, col: 30 });
+  });
+
+  it("does not take block tiles (INCOME..DEBT) for cards", () => {
+    const names = detectAccountBalances(buildHeader().grid, buildHeader().merges).map((t) => t.name);
+    expect(names).not.toContain("BILLS");
+    expect(names).not.toContain("INCOME");
+  });
+
+  it("skips a card tile whose value is out of reach", () => {
+    const { grid, merges } = buildHeader();
+    grid[4]![30] = null;
+    grid[9]![30] = 1;
+    expect(detectAccountBalances(grid, merges).map((t) => t.name)).toEqual(["Credit Agr", "REVOLUT", "TOTAL"]);
+  });
+});
+
+describe("parseMoneyCell", () => {
+  it.each([
+    [4615, 4615],
+    ["€4,615.00", 4615],
+    ["€ 2 031,79", 2031.79],
+    ["1.114,00 €", 1114],
+    ["-€5.50", -5.5],
+    ["(12.00)", -12],
+    ["7760.79", 7760.79],
+    ["1,000", 1000],
+  ])("%j -> %j", (input, expected) => {
+    expect(parseMoneyCell(input)).toBe(expected);
+  });
+  it("returns null for labels and empties", () => {
+    expect(parseMoneyCell("TOTAL")).toBeNull();
+    expect(parseMoneyCell("")).toBeNull();
+    expect(parseMoneyCell(null)).toBeNull();
+    expect(parseMoneyCell(true)).toBeNull();
+    expect(parseMoneyCell("€")).toBeNull();
+  });
+});
