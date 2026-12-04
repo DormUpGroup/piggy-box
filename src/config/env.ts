@@ -13,7 +13,24 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   INGESTION_TOKEN: z.string().min(16).optional(),
+  GOOGLE_SHEETS_SPREADSHEET_ID: z.string().min(1).optional(),
+  GOOGLE_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
+  SHEET_ACCOUNTS: z.string().default("Unicredit,Credit Agricole,Revolut"),
+  DEEPSEEK_API_KEY: z.string().min(1).optional(),
+  DEEPSEEK_BASE_URL: z.string().url().default("https://api.deepseek.com"),
+  DEEPSEEK_MODEL: z.string().min(1).default("deepseek-chat"),
+  GROQ_API_KEY: z.string().min(1).optional(),
+  TRANSCRIBE_BASE_URL: z.string().url().default("https://api.groq.com/openai/v1"),
+  TRANSCRIBE_MODEL: z.string().min(1).default("whisper-large-v3-turbo"),
 });
+
+export type SheetsEnv = {
+  spreadsheetId: string;
+  serviceAccountKey: string;
+  accounts: string[];
+  deepseek: { apiKey: string; baseUrl: string; model: string };
+  transcribe?: { apiKey: string; baseUrl: string; model: string };
+};
 
 export type Env = {
   DATABASE_URL: string;
@@ -25,6 +42,8 @@ export type Env = {
   PORT: number;
   NODE_ENV: "development" | "test" | "production";
   INGESTION_TOKEN?: string;
+  /** Present when the Google Sheet budget is configured. */
+  SHEETS?: SheetsEnv;
 };
 
 function parseAllowedIds(raw: string): bigint[] {
@@ -59,6 +78,27 @@ export function getEnv(): Env {
     throw new Error("ALLOWED_TELEGRAM_USER_IDS must contain at least one id");
   }
 
+  const data = parsed.data;
+  const sheetVars = [data.GOOGLE_SHEETS_SPREADSHEET_ID, data.GOOGLE_SERVICE_ACCOUNT_KEY, data.DEEPSEEK_API_KEY];
+  const sheetVarCount = sheetVars.filter(Boolean).length;
+  if (sheetVarCount > 0 && sheetVarCount < sheetVars.length) {
+    throw new Error(
+      "Invalid environment: GOOGLE_SHEETS_SPREADSHEET_ID, GOOGLE_SERVICE_ACCOUNT_KEY and DEEPSEEK_API_KEY must be set together",
+    );
+  }
+  const sheets: SheetsEnv | undefined =
+    data.GOOGLE_SHEETS_SPREADSHEET_ID && data.GOOGLE_SERVICE_ACCOUNT_KEY && data.DEEPSEEK_API_KEY
+      ? {
+          spreadsheetId: data.GOOGLE_SHEETS_SPREADSHEET_ID,
+          serviceAccountKey: data.GOOGLE_SERVICE_ACCOUNT_KEY,
+          accounts: data.SHEET_ACCOUNTS.split(",").map((name) => name.trim()).filter(Boolean),
+          deepseek: { apiKey: data.DEEPSEEK_API_KEY, baseUrl: data.DEEPSEEK_BASE_URL, model: data.DEEPSEEK_MODEL },
+          ...(data.GROQ_API_KEY
+            ? { transcribe: { apiKey: data.GROQ_API_KEY, baseUrl: data.TRANSCRIBE_BASE_URL, model: data.TRANSCRIBE_MODEL } }
+            : {}),
+        }
+      : undefined;
+
   cached = {
     DATABASE_URL: parsed.data.DATABASE_URL,
     DIRECT_URL: parsed.data.DIRECT_URL,
@@ -69,6 +109,7 @@ export function getEnv(): Env {
     PORT: parsed.data.PORT,
     NODE_ENV: parsed.data.NODE_ENV,
     ...(parsed.data.INGESTION_TOKEN ? { INGESTION_TOKEN: parsed.data.INGESTION_TOKEN } : {}),
+    ...(sheets ? { SHEETS: sheets } : {}),
   };
 
   return cached;

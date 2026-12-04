@@ -1,0 +1,37 @@
+# Google Sheet budget
+
+Text and voice messages go to the "Budget Dashboard" sheet. DeepSeek decides what the message is, the bot shows the parsed result, and writes only after "✅ Записать".
+
+Postgres is not the budget in this mode. The `SheetWrite` table only journals what the bot wrote, for "↩️ Откатить".
+
+## Flow
+
+1. Text, or a voice note. Voice goes to Groq `whisper-large-v3-turbo` (about $0.04 per audio hour). Limit 3 minutes.
+2. The bot reads the current month tab, finds the blocks by header text, and sends today's date, the account names and the row names already in the month to DeepSeek.
+3. DeepSeek returns JSON (`items[]` with `block`, `name`, `amount`, `currency`, `date`, `column`, `account`). Zod validates it. If the message is unclear it returns a clarification question and nothing is written.
+4. Preview with the date, the tab and the block. Items with a problem (no tab for that month, currency other than the sheet's, block not found) disable the confirm button.
+5. On confirm the tab is read again, the cells are planned, and everything is written in one `values:batchUpdate` per tab.
+6. Undo restores the old cells. It refuses if someone edited them by hand since.
+
+## Where things go
+
+- The month tab comes from the transaction date ("Dec 2026"). "вчера" and "3 декабря" are resolved by DeepSeek against today in `DEFAULT_TIMEZONE`.
+- **expense**: a new row each time, name `03.12 Кофе`, amount in ACTUAL. If you add a `DATE` header to the Expense header row, the date goes there and the name stays plain.
+- **income / bill / savings / debt**: the row with the same name gets the amount added to ACTUAL (planned is replaced). Otherwise a free row is used. Bills also get the checkbox ticked.
+- A cell that holds a formula is never overwritten. Text starting with `=`, `+`, `-`, `@` is stripped so it cannot become a formula.
+- Account balances at the top (Unicredit, Credit Agr, Revolut) are not touched yet. The account named in a message is only shown in the preview.
+
+## Setup
+
+1. Google Cloud: create a project, enable the Google Sheets API, create a service account, create a JSON key.
+2. Share the spreadsheet with the service account's `client_email` as Editor.
+3. Set in the environment (see `.env.example`): `GOOGLE_SHEETS_SPREADSHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_KEY` (the JSON or its base64), `DEEPSEEK_API_KEY`, optionally `GROQ_API_KEY` for voice.
+4. `npm run db:migrate` for the `SheetWrite` table.
+
+Without these variables the bot behaves as before (old phrase parser).
+
+## Limits
+
+- Pending previews live in memory for 30 minutes. A restart drops them and the message has to be resent.
+- Tabs are read as `A1:BB200`. Months with more rows need `readRange` raised in `BudgetSheetService`.
+- One person, one sheet. The allowlist still applies.

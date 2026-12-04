@@ -39,6 +39,14 @@ import {
 import { handleCategoryCallback, handleTransactions } from "./handlers/transactions.js";
 import { handleSettings, tryHandleSettingsText } from "./handlers/settings.js";
 import { handleReviewBind, handleReviewPick, handleSources } from "./handlers/sources.js";
+import {
+  handleBudgetCancel,
+  handleBudgetConfirm,
+  handleBudgetText,
+  handleBudgetUndo,
+  handleBudgetVoice,
+  isBudgetSheetEnabled,
+} from "./handlers/budget.js";
 
 export function createBot(): Bot<BotContext> {
   const env = getEnv();
@@ -142,6 +150,10 @@ export function createBot(): Bot<BotContext> {
     await handleCategoryCallback(ctx, ctx.match![1]!, ctx.match![2]!);
   });
 
+  bot.callbackQuery(/^bud:ok:([a-f0-9]+)$/, (ctx) => handleBudgetConfirm(ctx, ctx.match![1]!));
+  bot.callbackQuery(/^bud:no:([a-f0-9]+)$/, (ctx) => handleBudgetCancel(ctx, ctx.match![1]!));
+  bot.callbackQuery(/^bud:undo:([a-f0-9]+)$/, (ctx) => handleBudgetUndo(ctx, ctx.match![1]!));
+
   bot.callbackQuery("cancel", async (ctx) => {
     clearWizard(ctx.telegramUserId);
     await ctx.answerCallbackQuery({ text: "Отменено" });
@@ -158,9 +170,22 @@ export function createBot(): Bot<BotContext> {
     if (await handleAddWizardText(ctx, text)) return;
     if (await handleReconcileWizardText(ctx, text)) return;
     if (await tryHandleSettingsText(ctx, text)) return;
+    if (isBudgetSheetEnabled()) {
+      // DeepSeek replaces the regex phrase parser when the sheet is configured.
+      await handleBudgetText(ctx, text);
+      return;
+    }
     if (await tryHandleNaturalLanguage(ctx, text)) return;
 
     await ctx.reply(formatUnknownInput(), { parse_mode: "HTML" });
+  });
+
+  bot.on(["message:voice", "message:audio"], async (ctx) => {
+    if (!isBudgetSheetEnabled()) {
+      await ctx.reply("Голосовые работают, когда подключена Google-таблица.");
+      return;
+    }
+    await handleBudgetVoice(ctx);
   });
 
   bot.catch(async (err) => {

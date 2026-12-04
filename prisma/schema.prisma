@@ -101,6 +101,7 @@ model User {
   auditLogs          AuditLog[]
   sourceEvents       SourceEvent[]
   accountSourceMaps  AccountSourceMap[]
+  sheetWrites        SheetWrite[]
 }
 
 model UserSettings {
@@ -378,4 +379,29 @@ model AuditLog {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// Journal of cells the bot wrote to the Google Sheet budget. The sheet is the source of truth.
+model SheetWrite {
+  id            String    @id @default(cuid())
+  /// Items confirmed together share a batch and are undone together.
+  batchId       String
+  userId        String
+  spreadsheetId String
+  tab           String
+  label         String
+  block         String
+  amountMinor   BigInt
+  currency      String
+  effectiveDate String
+  sourceText    String
+  item          Json
+  changes       Json
+  createdAt     DateTime  @default(now())
+  undoneAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([batchId])
 }

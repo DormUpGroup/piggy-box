@@ -1,0 +1,63 @@
+import { z } from "zod";
+import { BLOCK_KINDS } from "../sheets/layout.js";
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD");
+
+export const budgetItemSchema = z.object({
+  block: z.enum(BLOCK_KINDS),
+  name: z.string().trim().min(1).max(60),
+  amount: z.number().positive().max(10_000_000),
+  currency: z.string().trim().length(3).transform((value) => value.toUpperCase()),
+  date: isoDate,
+  column: z.enum(["actual", "planned"]).default("actual"),
+  account: z.string().trim().max(40).nullish(),
+});
+
+export const budgetIntentSchema = z.object({
+  items: z.array(budgetItemSchema).max(10).default([]),
+  clarification: z.string().trim().max(300).nullish(),
+});
+
+export type BudgetItem = z.infer<typeof budgetItemSchema>;
+export type BudgetIntent = z.infer<typeof budgetIntentSchema>;
+
+export type ParseContext = {
+  today: string;
+  timeZone: string;
+  currency: string;
+  accounts: string[];
+  existingNames: Partial<Record<(typeof BLOCK_KINDS)[number], string[]>>;
+};
+
+export function buildSystemPrompt(ctx: ParseContext): string {
+  const names = BLOCK_KINDS.filter((kind) => kind !== "expense")
+    .map((kind) => `- ${kind}: ${(ctx.existingNames[kind] ?? []).join(", ") || "(empty)"}`)
+    .join("\n");
+
+  return `You turn a personal finance message (Russian, English, Hebrew or Italian, often a voice transcript) into JSON for a monthly budget spreadsheet.
+
+Today is ${ctx.today} (time zone ${ctx.timeZone}). Spreadsheet currency: ${ctx.currency}.
+Accounts: ${ctx.accounts.join(", ") || "(none)"}.
+
+Blocks:
+- income: money received (salary, scholarship, transfer from parents, refund of a deposit).
+- expense: one-off spending (food, coffee, taxi, shopping, gym). One item per purchase.
+- bill: recurring fixed payments (rent, internet, utilities, phone, subscriptions).
+- savings: money put aside into savings or investments.
+- debt: repayments of a loan, credit card or money owed to someone.
+
+Rows already present this month (reuse the exact name when the message refers to one of them):
+${names}
+
+Rules:
+- Return only a JSON object: {"items":[...],"clarification":null}.
+- Each item: {"block","name","amount","currency","date","column","account"}.
+- name: short label, 1-4 words, in the language of the message unless an existing row name matches. Capitalise the first letter.
+- amount: positive number in major units. "1 000", "1.000,50", "тысяча", "полторы сотни" are numbers; read them carefully. Never include the currency in amount.
+- currency: ISO 4217 code. If the message names no currency, use ${ctx.currency}.
+- date: YYYY-MM-DD. Resolve "вчера", "позавчера", "3 декабря", "в пятницу" relative to today. If no date is said, use today.
+- column: "planned" only when the person sets a plan or budget ("запланируй", "бюджет на", "plan"); otherwise "actual".
+- account: one of the accounts above if the message mentions it (Revolut, Unicredit, Crédit Agricole...), else null.
+- Several purchases in one message become several items.
+- If the message is not about money, or the amount is missing or ambiguous, return {"items":[],"clarification":"<short question in the user's language>"}.`;
+}

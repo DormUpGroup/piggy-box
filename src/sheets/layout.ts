@@ -1,0 +1,166 @@
+/**
+ * Finds the Income / Expense / Bill / Savings / Debt blocks on a month tab of the
+ * "Budget Dashboard" template by their header text, so the bot does not depend on
+ * hard-coded cell addresses. Rows and columns are zero-based.
+ */
+
+export type CellValue = string | number | boolean | null;
+export type Grid = CellValue[][];
+
+export const BLOCK_KINDS = ["income", "expense", "bill", "savings", "debt"] as const;
+export type BlockKind = (typeof BLOCK_KINDS)[number];
+
+export type BlockLayout = {
+  kind: BlockKind;
+  headerRow: number;
+  startCol: number;
+  /** Exclusive. */
+  endCol: number;
+  nameCol: number;
+  plannedCol: number;
+  actualCol: number;
+  checkboxCol?: number;
+  /** Present when the person added a DATE header to the block. */
+  dateCol?: number;
+  firstDataRow: number;
+  /** Inclusive. */
+  lastDataRow: number;
+};
+
+export type MonthLayout = Partial<Record<BlockKind, BlockLayout>>;
+
+const LABELS: Record<string, BlockKind> = {
+  INCOME: "income",
+  EXPENSE: "expense",
+  EXPENSES: "expense",
+  BILL: "bill",
+  BILLS: "bill",
+  SAVINGS: "savings",
+  SAVING: "savings",
+  DEBT: "debt",
+  DEBTS: "debt",
+};
+
+export function normalizeLabel(value: CellValue): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, "").toUpperCase();
+}
+
+export function cellAt(grid: Grid, row: number, col: number): CellValue {
+  const value = grid[row]?.[col];
+  return value === undefined ? null : value;
+}
+
+export function isBlank(value: CellValue): boolean {
+  return value === null || (typeof value === "string" && value.trim() === "");
+}
+
+type Candidate = { kind: BlockKind; row: number; col: number };
+
+function findCandidates(grid: Grid): Candidate[] {
+  const out: Candidate[] = [];
+  grid.forEach((row, r) => {
+    row.forEach((value, c) => {
+      const kind = LABELS[normalizeLabel(value)];
+      if (kind) out.push({ kind, row: r, col: c });
+    });
+  });
+  return out;
+}
+
+function findInRow(grid: Grid, row: number, from: number, to: number, label: string): number | undefined {
+  for (let c = from; c < to; c += 1) {
+    if (normalizeLabel(cellAt(grid, row, c)) === label) return c;
+  }
+  return undefined;
+}
+
+export function detectLayout(grid: Grid): MonthLayout {
+  const candidates = findCandidates(grid);
+  const width = Math.max(0, ...grid.map((row) => row.length));
+  const layout: MonthLayout = {};
+
+  for (const candidate of candidates) {
+    if (layout[candidate.kind]) continue;
+
+    const nextOnRow = candidates
+      .filter((other) => other.row === candidate.row && other.col > candidate.col)
+      .map((other) => other.col)
+      .sort((a, b) => a - b)[0];
+    const endCol = Math.min(nextOnRow ?? width, candidate.col + 16, Math.max(width, candidate.col + 1));
+
+    let subRow: number | undefined;
+    let plannedCol: number | undefined;
+    let actualCol: number | undefined;
+    for (let r = candidate.row + 1; r <= candidate.row + 3 && r < grid.length; r += 1) {
+      const planned = findInRow(grid, r, candidate.col, endCol, "PLANNED");
+      const actual = findInRow(grid, r, candidate.col, endCol, "ACTUAL");
+      if (planned !== undefined && actual !== undefined) {
+        subRow = r;
+        plannedCol = planned;
+        actualCol = actual;
+        break;
+      }
+    }
+    // KPI tiles at the top share the labels but have no PLANNED / ACTUAL header.
+    if (subRow === undefined || plannedCol === undefined || actualCol === undefined) continue;
+
+    const dateCol = findInRow(grid, subRow, candidate.col, endCol, "DATE");
+    const firstDataRow = subRow + 1;
+    const lastDataRow = findLastDataRow(grid, firstDataRow, candidate.col, endCol);
+
+    let checkboxCol: number | undefined;
+    for (let r = firstDataRow; r <= lastDataRow; r += 1) {
+      if (typeof cellAt(grid, r, candidate.col) === "boolean") {
+        checkboxCol = candidate.col;
+        break;
+      }
+    }
+
+    layout[candidate.kind] = {
+      kind: candidate.kind,
+      headerRow: candidate.row,
+      startCol: candidate.col,
+      endCol,
+      nameCol: checkboxCol !== undefined ? candidate.col + 1 : candidate.col,
+      plannedCol,
+      actualCol,
+      ...(checkboxCol !== undefined ? { checkboxCol } : {}),
+      ...(dateCol !== undefined ? { dateCol } : {}),
+      firstDataRow,
+      lastDataRow,
+    };
+  }
+
+  return layout;
+}
+
+function findLastDataRow(grid: Grid, firstDataRow: number, startCol: number, endCol: number): number {
+  for (let r = firstDataRow; r < grid.length; r += 1) {
+    for (let c = startCol; c < endCol; c += 1) {
+      const label = normalizeLabel(cellAt(grid, r, c));
+      if (label === "TOTAL" || LABELS[label]) return r - 1;
+    }
+  }
+  return grid.length - 1;
+}
+
+export function missingBlocks(layout: MonthLayout): BlockKind[] {
+  return BLOCK_KINDS.filter((kind) => !layout[kind]);
+}
+
+/** Names already used in each block, given to DeepSeek so it reuses "Rent" instead of inventing "Аренда". */
+export function existingNames(layout: MonthLayout, grid: Grid): Partial<Record<BlockKind, string[]>> {
+  const out: Partial<Record<BlockKind, string[]>> = {};
+  for (const kind of BLOCK_KINDS) {
+    const block = layout[kind];
+    if (!block || kind === "expense") continue;
+    const names: string[] = [];
+    for (let r = block.firstDataRow; r <= block.lastDataRow; r += 1) {
+      const value = cellAt(grid, r, block.nameCol);
+      if (typeof value === "string" && value.trim()) names.push(value.trim());
+    }
+    out[kind] = names;
+  }
+  return out;
+}
