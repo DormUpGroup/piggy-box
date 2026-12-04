@@ -61,7 +61,8 @@ describe("analysis keeps working when parts are down", () => {
     expect(report.notes.join(" ")).toMatch(/простым правилам/);
     const text = formatAnalysis(report.analysis, report.insights, "EUR", report.missingTabs, report.notes);
     expect(text).toContain("ℹ️");
-    expect(text).toContain("Еда и кафе — €40.00 · 67%");
+    expect(text).toContain("🍕 Еда, кафе €40.00");
+    expect(text).toContain(" 67%");
   });
 
   it("rule insights only state numbers that are there, and nothing on little data", () => {
@@ -148,10 +149,10 @@ describe("balances screen", () => {
       timeZone: "Europe/Rome",
     });
     expect(text).toContain("<pre>");
-    expect(text).toContain("Unicredit   €4,615.00");
+    expect(text).toContain("💳 <b>Балансы · Dec 2026</b>\n━━━━━━━━━━━━━━\n<pre>Unicredit   €4,615.00");
     expect(text).toContain("Credit Agr  €2,031.79");
     expect(text).toContain("Revolut     €1,114.00");
-    expect(text).toContain("<b>Итого: €7,760.79</b>");
+    expect(text).toContain("💰 <b>Итого €7,760.79</b>");
     expect(text).toContain("Обновлено 04.12, 21:30");
     expect(text).not.toContain("December");
     expect(text).not.toContain("как есть");
@@ -162,6 +163,6 @@ describe("balances screen", () => {
     const g = grid();
     g[4]![42] = 7000;
     const text = formatAccountBalances("Dec 2026", detectAccountBalances(g), "EUR");
-    expect(text).toContain("⚠️ Сумма карт €7,760.79, а в TOTAL €7,000.00. Разница -€760.79.");
+    expect(text).toContain("⚠️ Сумма карт €7,760.79, в TOTAL €7,000.00. Разница -€760.79.");
   });
 });

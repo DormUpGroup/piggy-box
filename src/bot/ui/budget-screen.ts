@@ -6,6 +6,7 @@ import type { BalancePreview } from "../../sheets/cards.js";
 import type { AccountBalance } from "../../sheets/layout.js";
 import type { MonthSummary } from "../../sheets/summary.js";
 import { escapeHtml, formatWhen } from "./html.js";
+import { DIVIDER, money, pre } from "./style.js";
 
 const BLOCK_LABEL: Record<BlockKind, string> = {
   income: "➕ Доход",
@@ -134,24 +135,26 @@ export function formatMonthSummary(tab: string, summary: MonthSummary, currency:
     ["Доходы", "income"],
     ["Расходы", "expense"],
     ["Счета", "bill"],
-    ["Накопления", "savings"],
+    ["Накопл.", "savings"],
     ["Долги", "debt"],
   ];
-  const lines = [`📊 <b>${escapeHtml(tab)}</b>`, "", "<i>план → факт</i>"];
+  const m = (amount: number) => money(amount, currency);
+  const present = rows.filter(([, kind]) => summary[kind]);
+  const planW = Math.max(4, ...present.map(([, kind]) => m(summary[kind]!.planned).length));
+  const factW = Math.max(4, ...present.map(([, kind]) => m(summary[kind]!.actual).length));
+
+  const table = [`${"".padEnd(8)} ${"план".padStart(planW)} ${"факт".padStart(factW)}`];
   for (const [label, kind] of rows) {
     const totals = summary[kind];
-    lines.push(
+    table.push(
       totals
-        ? `${label}: ${formatMoney(totals.planned, currency)} → <b>${formatMoney(totals.actual, currency)}</b>`
-        : `${label}: блок не найден`,
+        ? `${label.padEnd(8)} ${m(totals.planned).padStart(planW)} ${m(totals.actual).padStart(factW)}`
+        : `${label.padEnd(8)} блок не найден`,
     );
   }
-  if (summary.left !== null) lines.push("", `Остаток (доходы − всё потраченное): <b>${formatMoney(summary.left, currency)}</b>`);
+  const lines = [`📊 <b>Итоги · ${escapeHtml(tab)}</b>`, DIVIDER, pre(table)];
+  if (summary.left !== null) lines.push(`🧮 <b>Остаток ${m(summary.left)}</b>`, "<i>доходы минус всё потраченное</i>");
   return lines.join("\n");
-}
-
-function groupThousands(amount: number): string {
-  return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function squashName(value: string): string {
@@ -180,9 +183,7 @@ export function formatAccountBalances(
   currency: string,
   options: { known?: string[]; updatedAt?: Date; timeZone?: string } = {},
 ): string {
-  const symbol = currency === "EUR" ? "€" : `${currency} `;
-  const fmt = (amount: number) => `${amount < 0 ? "-" : ""}${symbol}${groupThousands(Math.abs(amount))}`;
-
+  const fmt = (amount: number) => money(amount, currency);
   const cards = balances.filter((item) => !item.isTotal);
   const totalTile = balances.find((item) => item.isTotal);
   const sum = Math.round(cards.reduce((acc, item) => acc + item.amount, 0) * 100) / 100;
@@ -191,22 +192,16 @@ export function formatAccountBalances(
   const names = cards.map((item) => displayCardName(item.name, options.known));
   const amounts = cards.map((item) => fmt(item.amount));
   const nameWidth = Math.max(0, ...names.map((name) => name.length));
-  const amountWidth = Math.max(0, ...amounts.map((amount) => amount.length), fmt(total).length);
+  const amountWidth = Math.max(0, ...amounts.map((amount) => amount.length));
   const rows = names.map((name, i) => `${name.padEnd(nameWidth)}  ${amounts[i]!.padStart(amountWidth)}`);
-  const rule = "─".repeat(nameWidth + 2 + amountWidth);
 
-  const lines = [
-    `💳 <b>Балансы</b> · ${escapeHtml(tab)}`,
-    "",
-    `<pre>${escapeHtml([...rows, rule, `${"Итого".padEnd(nameWidth)}  ${fmt(total).padStart(amountWidth)}`].join("\n"))}</pre>`,
-    `💰 <b>Итого: ${fmt(total)}</b>`,
-  ];
+  const lines = [`💳 <b>Балансы · ${escapeHtml(tab)}</b>`, DIVIDER, pre(rows), `💰 <b>Итого ${fmt(total)}</b>`];
   if (totalTile && Math.abs(total - sum) > 0.01) {
     const diff = Math.round((total - sum) * 100) / 100;
-    lines.push("", `⚠️ Сумма карт ${fmt(sum)}, а в TOTAL ${fmt(total)}. Разница ${fmt(diff)}.`);
+    lines.push(`⚠️ Сумма карт ${fmt(sum)}, в TOTAL ${fmt(total)}. Разница ${fmt(diff)}.`);
   }
   if (options.updatedAt) {
-    lines.push("", `<i>Обновлено ${formatWhen(options.updatedAt, options.timeZone ?? "Europe/Rome").replace(" ", ", ")}</i>`);
+    lines.push(`<i>Обновлено ${formatWhen(options.updatedAt, options.timeZone ?? "Europe/Rome").replace(" ", ", ")}</i>`);
   }
   return lines.join("\n");
 }

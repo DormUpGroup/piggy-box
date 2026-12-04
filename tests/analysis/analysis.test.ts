@@ -206,32 +206,51 @@ describe("formatAnalysis", () => {
   const period = parsePeriod("", TODAY);
   const categories = new Map([[nameKey("Паскуччи"), "Еда и кафе"]]);
 
-  it("states the period, the end date, what the data is up to and how many rows", () => {
+  it("compact header: range, days, up to which date, rows and last dated expense", () => {
     const a = analyze({ period, today: TODAY, entries: [e("Паскуччи", 5, "2026-12-03"), e("Rent", 650, null, "bill")], categories, planExpense: 0, planBills: 0 });
     const text = formatAnalysis(a, [], "EUR");
-    expect(text).toContain("Период: 1 дек – 4 дек 2026, 4 дня.");
-    expect(text).toContain("Данные: по сегодня, 04.12.");
-    expect(text).toContain("Последняя трата с датой: 03.12.");
-    expect(text).toContain("Учтено записей: 2 (1 трата, 1 счёт).");
+    expect(text).toContain("📅 1–4 дек 2026 · 4 дня · данные по сегодня (04.12)");
+    expect(text).toContain("🧾 2 записи: 1 трата, 1 счёт · последняя трата 03.12");
+    expect(text.split("\n").length).toBeGreaterThan(6);
   });
-  it("is honest about a small sample and invents no observations", () => {
+  it("one-line low-data warning, no observations block, forecast later", () => {
     const a = analyze({ period, today: TODAY, entries: [e("Паскуччи", 5, "2026-12-03")], categories, planExpense: 0, planBills: 0 });
     const text = formatAnalysis(a, [], "EUR");
-    expect(text).toContain("Мало данных");
-    expect(text).toContain("выводов не делаю");
-    expect(text).not.toContain("Наблюдения");
-    expect(text).toContain("Прогноз до конца месяца появится после 3 трат");
+    expect(text).toContain("⚠️ <b>Мало данных:</b> 1 из 5 расходов, доли и темп пока случайны.");
+    expect(text).not.toContain("💡");
+    expect(text).toContain("прогноз после 3 трат");
   });
-  it("shows observations, forecast, plan and previous month when there is enough", () => {
+  it("categories sit in a <pre> table with emoji, amount, bar and percent", () => {
+    const a = analyze({ period, today: TODAY, entries: [e("Паскуччи", 30, "2026-12-03"), e("Rent", 70, null, "bill")], categories, planExpense: 0, planBills: 0 });
+    const text = formatAnalysis(a, [], "EUR");
+    const block = /<pre>([\s\S]*?)<\/pre>/.exec(text)![1]!;
+    const rows = block.split("\n");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("🧾 Счета");
+    expect(rows[0]).toContain("€70.00");
+    expect(rows[0]).toContain("██████░░");
+    expect(rows[0]).toContain(" 70%");
+    expect(rows[1]).toContain("🍕 Еда, кафе");
+    expect(rows[1]).toContain("██░░░░░░");
+    // columns line up: both rows have the same text length
+    expect([...rows[0]!].length).toBe([...rows[1]!].length);
+  });
+  it("blocks are separated by dividers and the observations get their own block", () => {
     const entries = Array.from({ length: 6 }, (_, i) => e("Паскуччи", 10, `2026-12-0${(i % 3) + 1}`));
     const a = analyze({ period, today: TODAY, entries, categories, planExpense: 200, planBills: 0, prevEntries: [e("Кофе", 30, "2026-11-02")] });
     const text = formatAnalysis(a, ["Еда и кафе — вся сумма"], "EUR");
-    expect(text).toContain("Еда и кафе — €60.00 · 100%");
-    expect(text).toContain("К концу месяца при таком темпе: ~€465.00");
-    expect(text).toContain("Прогноз грубый");
-    expect(text).toContain("План на траты: €200.00");
-    expect(text).toContain("Прошлый месяц за те же дни: €30.00");
-    expect(text).toContain("• Еда и кафе — вся сумма");
+    expect(text.match(/━━━━━━━━━━━━━━/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(text).toContain("🏆 <b>Крупнейшие траты</b>");
+    expect(text).toContain("1. Паскуччи — €10.00 · 01.12");
+    expect(text).toContain("⏱ <b>Темп</b>");
+    expect(text).toContain("к концу месяца ~€465.00 (грубо)");
+    expect(text).toContain("План на траты €200.00 · потрачено 30%");
+    expect(text).toContain("Прошлый месяц за те же дни €30.00 → сейчас €60.00 (+100%)");
+    expect(text).toContain("💡 <b>Наблюдения</b>\n• Еда и кафе — вся сумма");
+  });
+  it("similar names of one place are not merged and sorting by amount stays", () => {
+    const a = analyze({ period, today: TODAY, entries: [e("Pascucci", 10, "2026-12-04"), e("Поскучи", 10, "2026-12-04"), e("Кофе", 3, "2026-12-04")], categories: new Map(), planExpense: 0, planBills: 0 });
+    expect(a.largest.map((x) => x.name)).toEqual(["Pascucci", "Поскучи", "Кофе"]);
   });
   it("says so when there is nothing", () => {
     const a = analyze({ period, today: TODAY, entries: [], categories, planExpense: 0, planBills: 0 });
@@ -240,8 +259,11 @@ describe("formatAnalysis", () => {
   it("for a past month says the whole month was taken", () => {
     const a = analyze({ period: parsePeriod("за ноябрь", TODAY), today: TODAY, entries: [e("Паскуччи", 5, "2026-11-03")], categories, planExpense: 0, planBills: 0 });
     const text = formatAnalysis(a, [], "EUR");
-    expect(text).toContain("Период: 1 ноя – 30 ноя 2026, 30 дней.");
-    expect(text).toContain("месяц целиком, по 30.11");
+    expect(text).toContain("📅 1–30 ноя 2026 · 30 дней · данные весь месяц, по 30.11");
+  });
+  it("a week across two months shows both", () => {
+    const a = analyze({ period: parsePeriod("неделя", TODAY), today: TODAY, entries: [e("Кофе", 3, "2026-12-01")], categories: new Map(), planExpense: 0, planBills: 0 });
+    expect(formatAnalysis(a, [], "EUR")).toContain("28 ноя – 4 дек 2026 · 7 дней");
   });
 });
 

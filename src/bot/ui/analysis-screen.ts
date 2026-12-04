@@ -2,6 +2,7 @@ import type { Analysis } from "../../analysis/analyze.js";
 import { FORECAST_MIN_ROWS, LOW_DATA_MIN_ROWS } from "../../analysis/analyze.js";
 import { BILLS_CATEGORY } from "../../analysis/classify.js";
 import { escapeHtml } from "./html.js";
+import { bar, clip, DIVIDER, money, percentText, pre } from "./style.js";
 
 const MONTH_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
@@ -25,100 +26,108 @@ function shortDate(iso: string): string {
   return `${day}.${month}`;
 }
 
-function money(amount: number, currency: string): string {
-  const symbol = currency === "EUR" ? "€" : `${currency} `;
-  return `${symbol}${amount.toFixed(2)}`;
+const CATEGORY_LOOK: Record<string, { icon: string; short: string }> = {
+  "Еда и кафе": { icon: "🍕", short: "Еда, кафе" },
+  Продукты: { icon: "🛒", short: "Продукты" },
+  Транспорт: { icon: "🚌", short: "Транспорт" },
+  "Жильё и коммуналка": { icon: "🏠", short: "Жильё" },
+  Здоровье: { icon: "💊", short: "Здоровье" },
+  Покупки: { icon: "👕", short: "Покупки" },
+  Развлечения: { icon: "🎬", short: "Досуг" },
+  "Подписки и связь": { icon: "📱", short: "Подписки" },
+  Путешествия: { icon: "🧳", short: "Поездки" },
+  Учёба: { icon: "📚", short: "Учёба" },
+  Спорт: { icon: "⚽", short: "Спорт" },
+  Другое: { icon: "📦", short: "Другое" },
+  [BILLS_CATEGORY]: { icon: "🧾", short: "Счета" },
+};
+
+function lookOf(category: string): { icon: string; short: string } {
+  return CATEGORY_LOOK[category] ?? { icon: "📦", short: clip(category, 11) };
 }
 
-function percent(share: number): string {
-  return `${Math.round(share * 100)}%`;
+/** "1–4 дек 2026", "28 ноя – 4 дек 2026". */
+export function rangeLabel(a: Analysis): string {
+  const [fy, fm, fd] = a.period.from.split("-").map(Number) as [number, number, number];
+  const [ty, tm, td] = a.period.to.split("-").map(Number) as [number, number, number];
+  if (fy === ty && fm === tm) return `${fd}–${td} ${MONTH_SHORT[tm - 1]} ${ty}`;
+  if (fy === ty) return `${fd} ${MONTH_SHORT[fm - 1]} – ${td} ${MONTH_SHORT[tm - 1]} ${ty}`;
+  return `${longDate(a.period.from, true)} – ${longDate(a.period.to, true)}`;
 }
 
-function periodLines(a: Analysis): string[] {
-  const { period } = a;
+function headerLines(a: Analysis): string[] {
   const days = `${a.daysElapsed} ${ruPlural(a.daysElapsed, "день", "дня", "дней")}`;
-  const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
-  const range = `${longDate(period.from, !sameYear)} – ${longDate(period.to, true)}`;
-
-  let upTo: string;
-  if (period.kind === "month" && !period.isCurrentMonth) upTo = `месяц целиком, по ${shortDate(period.to)}`;
-  else upTo = `по сегодня, ${shortDate(a.today)}`;
-
-  const lines = [`Период: ${range}, ${days}.`, `Данные: ${upTo}.`];
-  if (a.lastDate) lines.push(`Последняя трата с датой: ${shortDate(a.lastDate)}.`);
-
+  const upTo = a.period.kind === "month" && !a.period.isCurrentMonth ? `весь месяц, по ${shortDate(a.period.to)}` : `по сегодня (${shortDate(a.today)})`;
   const parts = [`${a.expenseCount} ${ruPlural(a.expenseCount, "трата", "траты", "трат")}`];
   if (a.billCount > 0) parts.push(`${a.billCount} ${ruPlural(a.billCount, "счёт", "счёта", "счетов")}`);
-  lines.push(`Учтено записей: ${a.expenseCount + a.billCount} (${parts.join(", ")}).`);
-  if (a.undatedCount > 0) {
-    lines.push(`Без даты: ${a.undatedCount}. Они в суммах, но не влияют на темп по дням.`);
-  }
-  return lines;
+  const rows = `${a.expenseCount + a.billCount} ${ruPlural(a.expenseCount + a.billCount, "запись", "записи", "записей")}`;
+  const second = [`${rows}: ${parts.join(", ")}`];
+  if (a.lastDate) second.push(`последняя трата ${shortDate(a.lastDate)}`);
+  if (a.undatedCount > 0) second.push(`без даты: ${a.undatedCount}`);
+  return [`<i>📅 ${escapeHtml(rangeLabel(a))} · ${days} · данные ${escapeHtml(upTo)}</i>`, `<i>🧾 ${escapeHtml(second.join(" · "))}</i>`];
 }
 
 export function formatAnalysis(a: Analysis, insights: string[], currency: string, missingTabs: string[] = [], notes: string[] = []): string {
-  const lines: string[] = [`🔍 <b>Анализ трат · ${escapeHtml(a.period.label)}</b>`, "", ...periodLines(a).map(escapeHtml)];
+  const m = (amount: number) => money(amount, currency);
+  const lines: string[] = [`🔍 <b>Анализ трат · ${escapeHtml(a.period.label)}</b>`, ...headerLines(a)];
   if (missingTabs.length > 0) lines.push(`⚠️ Нет вкладки: ${escapeHtml(missingTabs.join(", "))}.`);
 
   if (a.expenseCount + a.billCount === 0) {
-    lines.push("", "За этот период записей нет. Анализировать нечего.");
+    lines.push(DIVIDER, "За этот период записей нет. Анализировать нечего.");
     return lines.join("\n");
   }
 
   if (a.lowData) {
-    lines.push(
-      "",
-      `⚠️ <b>Мало данных</b>: ${a.expenseCount} из ${LOW_DATA_MIN_ROWS} нужных расходов. Доли и темп пока случайны, выводов не делаю.`,
-    );
+    lines.push(`⚠️ <b>Мало данных:</b> ${a.expenseCount} из ${LOW_DATA_MIN_ROWS} расходов, доли и темп пока случайны.`);
   }
 
-  lines.push("", `Всего потрачено: <b>${money(a.total, currency)}</b>`);
-  if (a.billsTotal > 0) {
-    lines.push(`из них обычные траты ${money(a.variableTotal, currency)}, счета ${money(a.billsTotal, currency)}`);
-  }
+  lines.push(DIVIDER, `💸 <b>Потрачено ${m(a.total)}</b>`);
+  if (a.billsTotal > 0) lines.push(`обычные ${m(a.variableTotal)} · счета ${m(a.billsTotal)}`);
 
-  lines.push("", "<b>По категориям</b>");
-  a.byCategory.slice(0, 7).forEach((item, index) => {
-    const note = item.category === BILLS_CATEGORY ? "" : ` · ${item.count} ${ruPlural(item.count, "запись", "записи", "записей")}`;
-    lines.push(`${index + 1}. ${escapeHtml(item.category)} — ${money(item.amount, currency)} · ${percent(item.share)}${note}`);
-  });
-  if (a.byCategory.length > 7) {
-    const rest = a.byCategory.slice(7).reduce((sum, item) => sum + item.amount, 0);
-    lines.push(`… ещё ${a.byCategory.length - 7}: ${money(rest, currency)}`);
+  const shown = a.byCategory.slice(0, 7);
+  const nameWidth = Math.max(...shown.map((item) => lookOf(item.category).short.length));
+  const amountWidth = Math.max(...shown.map((item) => m(item.amount).length));
+  lines.push(DIVIDER, "📂 <b>Категории</b>");
+  lines.push(
+    pre(
+      shown.map((item) => {
+        const look = lookOf(item.category);
+        return `${look.icon} ${look.short.padEnd(nameWidth)} ${m(item.amount).padStart(amountWidth)} ${bar(item.share)} ${percentText(item.share).padStart(4)}`;
+      }),
+    ),
+  );
+  if (a.byCategory.length > shown.length) {
+    const rest = a.byCategory.slice(shown.length).reduce((sum, item) => sum + item.amount, 0);
+    lines.push(`<i>ещё ${a.byCategory.length - shown.length}: ${m(rest)}</i>`);
   }
 
   if (a.largest.length > 0) {
-    lines.push("", "<b>Крупнейшие траты</b>");
-    for (const item of a.largest) {
-      lines.push(`• ${escapeHtml(item.name)} — ${money(item.amount, currency)}${item.date ? ` (${shortDate(item.date)})` : ""}`);
-    }
+    lines.push(DIVIDER, "🏆 <b>Крупнейшие траты</b>");
+    a.largest.forEach((item, index) => {
+      lines.push(`${index + 1}. ${escapeHtml(item.name)} — ${m(item.amount)}${item.date ? ` · ${shortDate(item.date)}` : ""}`);
+    });
   }
 
-  lines.push("", "<b>Темп</b>");
-  lines.push(`В среднем ${money(a.dailyAvg, currency)} в день (обычные траты, без счетов).`);
+  lines.push(DIVIDER, "⏱ <b>Темп</b>");
+  let pace = `${m(a.dailyAvg)} в день (без счетов)`;
   if (a.forecastVariable !== null) {
-    const shaky = a.daysElapsed < 7 ? " Прогноз грубый: прошло меньше недели." : "";
-    lines.push(`К концу месяца при таком темпе: ~${money(a.forecastVariable, currency)}.${shaky}`);
+    pace += ` · к концу месяца ~${m(a.forecastVariable)}${a.daysElapsed < 7 ? " (грубо)" : ""}`;
   } else if (a.period.kind === "month" && a.period.isCurrentMonth) {
-    lines.push(`Прогноз до конца месяца появится после ${FORECAST_MIN_ROWS} трат.`);
+    pace += ` · прогноз после ${FORECAST_MIN_ROWS} трат`;
   }
-  if (a.planExpense > 0) {
-    lines.push(`План на траты: ${money(a.planExpense, currency)}, потрачено ${money(a.variableTotal, currency)} (${percent(a.variableTotal / a.planExpense)}).`);
-  }
-  if (a.planBills > 0) {
-    lines.push(`План по счетам: ${money(a.planBills, currency)}, оплачено ${money(a.billsTotal, currency)}.`);
-  }
+  lines.push(pace);
+  if (a.planExpense > 0) lines.push(`План на траты ${m(a.planExpense)} · потрачено ${percentText(a.variableTotal / a.planExpense)}`);
+  if (a.planBills > 0) lines.push(`План по счетам ${m(a.planBills)} · оплачено ${m(a.billsTotal)}`);
   if (a.prevToDate !== null) {
     const diff = a.variableTotal - a.prevToDate;
-    const sign = diff >= 0 ? "+" : "−";
-    const rel = a.prevToDate > 0 ? ` (${sign}${Math.round((Math.abs(diff) / a.prevToDate) * 100)}%)` : "";
-    lines.push(`Прошлый месяц за те же дни: ${money(a.prevToDate, currency)}, сейчас ${money(a.variableTotal, currency)}${rel}.`);
+    const rel = a.prevToDate > 0 ? ` (${diff >= 0 ? "+" : "−"}${Math.round((Math.abs(diff) / a.prevToDate) * 100)}%)` : "";
+    lines.push(`Прошлый месяц за те же дни ${m(a.prevToDate)} → сейчас ${m(a.variableTotal)}${rel}`);
   } else if (a.prevTotal !== null && a.period.kind === "month") {
-    lines.push(`Прошлый месяц всего: ${money(a.prevTotal, currency)} (по дням сравнить нельзя, у трат нет дат).`);
+    lines.push(`Прошлый месяц всего ${m(a.prevTotal)} (по дням не сравнить: нет дат)`);
   }
 
   if (insights.length > 0) {
-    lines.push("", "<b>Наблюдения</b>");
+    lines.push(DIVIDER, "💡 <b>Наблюдения</b>");
     for (const text of insights) lines.push(`• ${escapeHtml(text)}`);
   }
   if (notes.length > 0) {

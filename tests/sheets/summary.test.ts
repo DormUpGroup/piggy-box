@@ -33,7 +33,7 @@ describe("sheet mode screens", () => {
     delete layout.debt;
     const text = formatMonthSummary("Dec 2026", summarizeMonth(layout, values), "EUR");
     expect(text).toContain("Dec 2026");
-    expect(text).toContain("Долги: блок не найден");
+    expect(text).toContain("Долги    блок не найден");
     expect(text).toContain("Остаток");
   });
   it("help lists the menu actions and the keyboard has three buttons", () => {
@@ -64,6 +64,18 @@ describe("account balances", () => {
     const text = formatAccountBalances("Dec 2026", detectAccountBalances(buildMonthGrid().values), "EUR");
     expect(text).toContain("Revolut");
     expect(text).toContain("€1,114.00");
-    expect(text).toContain("<b>Итого: €7,760.79</b>");
+    expect(text).toContain("💰 <b>Итого €7,760.79</b>");
+  });
+});
+
+describe("summary look", () => {
+  it("is a <pre> table with plan and fact columns, thousands separators and a bold remainder", () => {
+    const { values } = buildMonthGrid();
+    values[23]![3] = 3450;
+    const text = formatMonthSummary("Dec 2026", summarizeMonth(detectLayout(values), values), "EUR");
+    expect(text).toContain("📊 <b>Итоги · Dec 2026</b>\n━━━━━━━━━━━━━━\n<pre>");
+    expect(text).toMatch(/Доходы\s+€3,450\.00\s+€3,450\.00/);
+    expect(text).toMatch(/Счета\s+€759\.90\s+€650\.00/);
+    expect(text).toContain("🧮 <b>Остаток");
   });
 });
