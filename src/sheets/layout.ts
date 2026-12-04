@@ -207,6 +207,21 @@ export function hasContentText(value: string): boolean {
   return value.replace(/[€$£₪¥\s\u00a0,.\-–—0]/g, "").length > 0;
 }
 
+/**
+ * Tile labels are often typeset with letter spacing ("U N I C R E D I T"). Joins such letters and
+ * collapses other runs of spaces. Words separated by a double space stay separate.
+ */
+export function cleanTileLabel(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s{2,}/)
+    .map((word) => {
+      const parts = word.split(" ");
+      return parts.length >= 3 && parts.every((part) => part.length === 1) ? parts.join("") : word.replace(/\s+/g, " ");
+    })
+    .join(" ");
+}
+
 const TILE_SEARCH_ROWS = 12;
 const TILE_VALUE_ROWS_BELOW = 4;
 
@@ -224,8 +239,16 @@ export function detectAccountBalances(grid: Grid, merges: MergeRange[] = []): Ac
     const kindLabels = row.filter((value) => LABELS[normalizeLabel(value)]).length;
     if (kindLabels < 3) continue;
 
+    // Card tiles stand to the right of the block tiles (INCOME ... DEBT). A title such as
+    // "December" on the left, with a date number under it, is not a card.
+    let lastKindCol = -1;
+    row.forEach((value, c) => {
+      if (LABELS[normalizeLabel(value)]) lastKindCol = c;
+    });
+
     const out: AccountBalance[] = [];
     row.forEach((value, c) => {
+      if (c <= lastKindCol) return;
       if (typeof value !== "string" || !value.trim()) return;
       const label = normalizeLabel(value);
       if (LABELS[label]) return;
@@ -241,7 +264,7 @@ export function detectAccountBalances(grid: Grid, merges: MergeRange[] = []): Ac
         for (let cc = fromCol; cc < toCol; cc += 1) {
           const amount = parseMoneyCell(cellAt(grid, rr, cc));
           if (amount === null) continue;
-          out.push({ name: value.trim().replace(/\s+/g, " "), amount: Math.round(amount * 100) / 100, isTotal: label === "TOTAL", row: rr, col: cc });
+          out.push({ name: cleanTileLabel(value), amount: Math.round(amount * 100) / 100, isTotal: label === "TOTAL", row: rr, col: cc });
           found = true;
           break;
         }

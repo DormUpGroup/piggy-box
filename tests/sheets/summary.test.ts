@@ -62,7 +62,8 @@ describe("account balances", () => {
   });
   it("formats cards and total", () => {
     const text = formatAccountBalances("Dec 2026", detectAccountBalances(buildMonthGrid().values), "EUR");
-    expect(text).toContain("REVOLUT: <b>€1114.00</b>");
-    expect(text).toContain("Всего: <b>€7760.79</b>");
+    expect(text).toContain("Revolut");
+    expect(text).toContain("€1,114.00");
+    expect(text).toContain("<b>Итого: €7,760.79</b>");
   });
 });

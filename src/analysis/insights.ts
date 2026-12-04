@@ -47,3 +47,33 @@ export function deepSeekInsights(config: DeepSeekConfig, fetchImpl: typeof fetch
       .slice(0, 3);
   };
 }
+
+const money = (amount: number): string => `€${amount.toFixed(2)}`;
+
+/** Observations from plain rules, used when DeepSeek is unreachable. Only facts that are in the numbers. */
+export function ruleInsights(analysis: Analysis): string[] {
+  if (analysis.expenseCount < LOW_DATA_MIN_ROWS) return [];
+  const out: string[] = [];
+
+  const top = analysis.byCategory.find((item) => !item.category.includes("(фикс.)"));
+  if (top && top.share >= 0.3) out.push(`${top.category}: ${Math.round(top.share * 100)}% всех трат (${money(top.amount)}).`);
+
+  if (analysis.planExpense > 0) {
+    const used = analysis.variableTotal / analysis.planExpense;
+    if (used >= 1) out.push(`План на траты превышен: ${money(analysis.variableTotal)} при плане ${money(analysis.planExpense)}.`);
+    else if (used >= 0.8) out.push(`Использовано ${Math.round(used * 100)}% плана на траты.`);
+  }
+
+  if (analysis.prevToDate !== null && analysis.prevToDate > 0) {
+    const change = (analysis.variableTotal - analysis.prevToDate) / analysis.prevToDate;
+    if (Math.abs(change) >= 0.2) {
+      out.push(`За те же дни прошлого месяца было ${money(analysis.prevToDate)}, сейчас ${money(analysis.variableTotal)} (${change > 0 ? "+" : "−"}${Math.round(Math.abs(change) * 100)}%).`);
+    }
+  }
+
+  const biggest = analysis.largest[0];
+  if (biggest && analysis.variableTotal > 0 && biggest.amount / analysis.variableTotal >= 0.3 && analysis.expenseCount >= LOW_DATA_MIN_ROWS) {
+    out.push(`Одна трата «${biggest.name}» — ${Math.round((biggest.amount / analysis.variableTotal) * 100)}% обычных расходов.`);
+  }
+  return out.slice(0, 3);
+}

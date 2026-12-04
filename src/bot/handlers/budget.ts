@@ -81,12 +81,27 @@ function prunePending(now: number): void {
   }
 }
 
-function userMessage(error: unknown): string {
+/** Text for the person. The full error always goes to the console. */
+export function userMessage(error: unknown): string {
   if (error instanceof PlanError || error instanceof AiParseError) return error.message;
   console.error("Budget sheet error:", error);
   const message = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: string } | null)?.code;
+
   if (message.includes("нет доступа к таблице")) return "Нет доступа к таблице. Расшарь её на email service account (Editor).";
-  return "Не получилось. Попробуй ещё раз чуть позже.";
+  if (/Cannot read properties of undefined \(reading '(findMany|findFirst|create|createMany|updateMany)'\)/.test(message) || code === "P2021" || code === "P2022") {
+    return "База не обновлена под эту версию. Останови бота и выполни `npm run db:migrate`, затем `npm run dev`.";
+  }
+  if (code === "P1001" || code === "P1017" || /Can't reach database|ConnectionReset/.test(message)) {
+    return "База данных недоступна (Neon просыпается). Повтори через минуту.";
+  }
+  if (/DeepSeek (401|403)/.test(message)) return "DeepSeek отклонил ключ. Проверь DEEPSEEK_API_KEY.";
+  if (/DeepSeek (402)/.test(message)) return "На счёте DeepSeek закончились деньги.";
+  if (/DeepSeek 429/.test(message)) return "DeepSeek просит подождать (лимит запросов). Повтори через минуту.";
+  if (/DeepSeek|timeout|TimeoutError|aborted/i.test(message)) return "DeepSeek не ответил вовремя. Повтори через минуту.";
+  if (/Google Sheets (4\d\d|5\d\d)/.test(message)) return `Google Sheets вернул ошибку: ${message.slice(0, 120)}`;
+  if (/Google auth failed/.test(message)) return "Google не принял ключ service account. Проверь GOOGLE_SERVICE_ACCOUNT_KEY.";
+  return `Не получилось: ${message.split("\n")[0]!.slice(0, 140)}. Подробности в консоли бота.`;
 }
 
 export async function handleBudgetText(ctx: BotContext, text: string, transcript?: string): Promise<void> {
@@ -304,7 +319,11 @@ export async function handleBudgetBalances(ctx: BotContext): Promise<void> {
   await ctx.replyWithChatAction("typing").catch(() => undefined);
   try {
     const { tab, balances } = await getService().sheets.accountBalances();
-    await ctx.reply(formatAccountBalances(tab, balances, getEnv().DEFAULT_CURRENCY), { parse_mode: "HTML" });
+    await ctx.reply(formatAccountBalances(tab, balances, getEnv().DEFAULT_CURRENCY, {
+      known: getService().env.accounts,
+      updatedAt: new Date(),
+      timeZone: getEnv().DEFAULT_TIMEZONE,
+    }), { parse_mode: "HTML" });
   } catch (error) {
     await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
   }
@@ -333,7 +352,7 @@ export async function handleAnalysis(ctx: BotContext, request: string): Promise<
       classify: deepSeekClassifier(env.deepseek),
       insights: deepSeekInsights(env.deepseek),
     });
-    await ctx.reply(formatAnalysis(report.analysis, report.insights, global.DEFAULT_CURRENCY, report.missingTabs), {
+    await ctx.reply(formatAnalysis(report.analysis, report.insights, global.DEFAULT_CURRENCY, report.missingTabs, report.notes), {
       parse_mode: "HTML",
     });
   } catch (error) {

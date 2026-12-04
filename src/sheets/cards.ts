@@ -11,6 +11,11 @@ export const BALANCE_SIGN: Record<BlockKind, 1 | -1> = {
   debt: -1,
 };
 
+/** Letters and digits only, so "Credit Agr" and "CREDITAGR" compare equal. */
+function squash(value: string): string {
+  return fold(value).replace(/ /g, "");
+}
+
 function fold(value: string): string {
   return value
     .normalize("NFD")
@@ -27,12 +32,12 @@ function fold(value: string): string {
 export function matchCard(name: string | null | undefined, tiles: AccountBalance[]): AccountBalance | null {
   const cards = tiles.filter((tile) => !tile.isTotal);
   if (!name) return null;
-  const wanted = fold(name);
+  const wanted = squash(name);
   if (!wanted) return null;
   return (
-    cards.find((tile) => fold(tile.name) === wanted) ??
+    cards.find((tile) => squash(tile.name) === wanted) ??
     cards.find((tile) => {
-      const have = fold(tile.name);
+      const have = squash(tile.name);
       return have.startsWith(wanted) || wanted.startsWith(have);
     }) ??
     null

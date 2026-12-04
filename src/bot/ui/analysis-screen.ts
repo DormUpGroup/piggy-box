@@ -56,7 +56,7 @@ function periodLines(a: Analysis): string[] {
   return lines;
 }
 
-export function formatAnalysis(a: Analysis, insights: string[], currency: string, missingTabs: string[] = []): string {
+export function formatAnalysis(a: Analysis, insights: string[], currency: string, missingTabs: string[] = [], notes: string[] = []): string {
   const lines: string[] = [`🔍 <b>Анализ трат · ${escapeHtml(a.period.label)}</b>`, "", ...periodLines(a).map(escapeHtml)];
   if (missingTabs.length > 0) lines.push(`⚠️ Нет вкладки: ${escapeHtml(missingTabs.join(", "))}.`);
 
@@ -120,6 +120,10 @@ export function formatAnalysis(a: Analysis, insights: string[], currency: string
   if (insights.length > 0) {
     lines.push("", "<b>Наблюдения</b>");
     for (const text of insights) lines.push(`• ${escapeHtml(text)}`);
+  }
+  if (notes.length > 0) {
+    lines.push("");
+    for (const note of notes) lines.push(`<i>ℹ️ ${escapeHtml(note.replace(/`/g, ""))}</i>`);
   }
   return lines.join("\n");
 }

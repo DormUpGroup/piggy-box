@@ -5,7 +5,7 @@ import type { BlockKind } from "../../sheets/layout.js";
 import type { BalancePreview } from "../../sheets/cards.js";
 import type { AccountBalance } from "../../sheets/layout.js";
 import type { MonthSummary } from "../../sheets/summary.js";
-import { escapeHtml } from "./html.js";
+import { escapeHtml, formatWhen } from "./html.js";
 
 const BLOCK_LABEL: Record<BlockKind, string> = {
   income: "➕ Доход",
@@ -150,13 +150,63 @@ export function formatMonthSummary(tab: string, summary: MonthSummary, currency:
   return lines.join("\n");
 }
 
-export function formatAccountBalances(tab: string, balances: AccountBalance[], currency: string): string {
-  const lines = [`💳 <b>Балансы</b> · ${escapeHtml(tab)}`, ""];
-  for (const balance of balances.filter((item) => !item.isTotal)) {
-    lines.push(`${escapeHtml(balance.name)}: <b>${formatMoney(balance.amount, currency)}</b>`);
+function groupThousands(amount: number): string {
+  return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function squashName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9а-яё]/g, "");
+}
+
+/** "U N I C R E D I T" / "UNICREDIT" -> "Unicredit", using the configured names when they match. */
+export function displayCardName(name: string, known: string[] = []): string {
+  const wanted = squashName(name);
+  const hit = known.find((candidate) => squashName(candidate) === wanted);
+  if (hit) return hit;
+  return name
+    .toLowerCase()
+    .split(" ")
+    .map((word) => (word ? word[0]!.toUpperCase() + word.slice(1) : word))
+    .join(" ");
+}
+
+export function formatAccountBalances(
+  tab: string,
+  balances: AccountBalance[],
+  currency: string,
+  options: { known?: string[]; updatedAt?: Date; timeZone?: string } = {},
+): string {
+  const symbol = currency === "EUR" ? "€" : `${currency} `;
+  const fmt = (amount: number) => `${amount < 0 ? "-" : ""}${symbol}${groupThousands(Math.abs(amount))}`;
+
+  const cards = balances.filter((item) => !item.isTotal);
+  const totalTile = balances.find((item) => item.isTotal);
+  const sum = Math.round(cards.reduce((acc, item) => acc + item.amount, 0) * 100) / 100;
+  const total = totalTile ? totalTile.amount : sum;
+
+  const names = cards.map((item) => displayCardName(item.name, options.known));
+  const amounts = cards.map((item) => fmt(item.amount));
+  const nameWidth = Math.max(0, ...names.map((name) => name.length));
+  const amountWidth = Math.max(0, ...amounts.map((amount) => amount.length), fmt(total).length);
+  const rows = names.map((name, i) => `${name.padEnd(nameWidth)}  ${amounts[i]!.padStart(amountWidth)}`);
+  const rule = "─".repeat(nameWidth + 2 + amountWidth);
+
+  const lines = [
+    `💳 <b>Балансы</b> · ${escapeHtml(tab)}`,
+    "",
+    `<pre>${escapeHtml([...rows, rule, `${"Итого".padEnd(nameWidth)}  ${fmt(total).padStart(amountWidth)}`].join("\n"))}</pre>`,
+    `💰 <b>Итого: ${fmt(total)}</b>`,
+  ];
+  if (totalTile && Math.abs(total - sum) > 0.01) {
+    const diff = Math.round((total - sum) * 100) / 100;
+    lines.push("", `⚠️ Сумма карт ${fmt(sum)}, а в TOTAL ${fmt(total)}. Разница ${fmt(diff)}.`);
   }
-  const total = balances.find((item) => item.isTotal);
-  if (total) lines.push("", `Всего: <b>${formatMoney(total.amount, currency)}</b>`);
-  lines.push("", "<i>Цифры берутся из шапки таблицы как есть.</i>");
+  if (options.updatedAt) {
+    lines.push("", `<i>Обновлено ${formatWhen(options.updatedAt, options.timeZone ?? "Europe/Rome").replace(" ", ", ")}</i>`);
+  }
   return lines.join("\n");
 }

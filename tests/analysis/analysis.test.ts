@@ -167,8 +167,8 @@ describe("categorize", () => {
   });
   it("on model failure shows Другое and does not cache it", async () => {
     const { cache, saved } = memoryCache();
-    const result = await categorize(["Паскуччи"], cache, async () => { throw new Error("down"); });
-    expect(result.get("паскуччи")).toBe("Другое");
+    const result = await categorize(["Загадка"], cache, async () => { throw new Error("down"); });
+    expect(result.get("загадка")).toBe("Другое");
     expect(saved).toHaveLength(0);
   });
   it("the DeepSeek classifier returns known categories only and rejects a wrong length", async () => {

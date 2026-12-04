@@ -36,6 +36,10 @@ Remove the sheet variables and the old menu comes back.
 - Shown: categories with share and amount, the three largest expenses, daily average, end-of-month forecast (from 3 expenses), plan vs actual, previous month over the same days.
 - With fewer than 5 expenses the report says the sample is too small and writes no observations. Observations (at most 3) are written by DeepSeek from the computed numbers only.
 
+## When a part is down
+
+`npm run dev`, `npm start` and `npm run db:migrate` run `prisma generate` first, so a pulled schema change never meets an old client. The analysis keeps working if the category cache table is missing or the database is down (categories are then recomputed), if DeepSeek is down (keyword rules sort the labels, and plain-rule observations replace the model's) and says so in a note under the report. Errors shown in Telegram name the reason (missing migration, DeepSeek key or balance, database waking up, Google access); the full error is in the console.
+
 ## Voice and unclear words
 
 Whisper gets `language` (`TRANSCRIBE_LANGUAGE`, default `ru`, `auto` to let it guess) and a vocabulary prompt: card names from the sheet header, `TRANSCRIBE_HINTS` (places and shops you say often) and the block names. A message with an amount is always a record: an unknown word becomes the name as heard and the block defaults to expense. The bot asks a question only when there is no amount. The preview shows the transcript and a "✏️ Изменить название" button; send the new name as the next message.
