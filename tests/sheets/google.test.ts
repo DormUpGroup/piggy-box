@@ -77,23 +77,23 @@ describe("GoogleSheetsClient", () => {
   });
 });
 
-describe("amount cell format", () => {
-  it("sets only the number format with the euro accounting pattern", async () => {
-    const calls: { url: string; body: unknown }[] = [];
-    const fetchImpl = (async (url: string, init: RequestInit) => {
-      calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
-      if (url.includes("fields=")) {
-        return new Response(JSON.stringify({ sheets: [{ properties: { title: "Dec 2026", sheetId: 77 } }] }), { status: 200 });
-      }
-      return new Response("{}", { status: 200 });
-    }) as unknown as typeof fetch;
+describe("readMerges", () => {
+  it("returns the merged ranges of the named tab", async () => {
+    const fetchImpl = (async () =>
+      new Response(
+        JSON.stringify({
+          sheets: [
+            { properties: { title: "Jan 2027" }, merges: [{ startRowIndex: 1, endRowIndex: 2, startColumnIndex: 1, endColumnIndex: 3 }] },
+            { properties: { title: "Dec 2026" }, merges: [{ startRowIndex: 22, endRowIndex: 23, startColumnIndex: 13, endColumnIndex: 15 }, { endRowIndex: 1, endColumnIndex: 2 }] },
+          ],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
     const client = new GoogleSheetsClient("sid", { getToken: async () => "t" }, fetchImpl);
-    await client.formatAmountCells("Dec 2026", [{ row: 23, col: 12 }]);
-    const post = calls.find((call) => call.url.endsWith("/sid:batchUpdate"))!;
-    const request = (post.body as { requests: any[] }).requests[0].repeatCell;
-    expect(request.range).toEqual({ sheetId: 77, startRowIndex: 23, endRowIndex: 24, startColumnIndex: 12, endColumnIndex: 13 });
-    expect(request.fields).toBe("userEnteredFormat.numberFormat");
-    expect(request.cell.userEnteredFormat.numberFormat.pattern).toContain("[$€]*");
-    expect(request.cell.userEnteredFormat.numberFormat.type).toBe("NUMBER");
+    expect(await client.readMerges("Dec 2026")).toEqual([
+      { startRow: 22, endRow: 23, startCol: 13, endCol: 15 },
+      { startRow: 0, endRow: 1, startCol: 0, endCol: 2 },
+    ]);
+    expect(await client.readMerges("Nope")).toEqual([]);
   });
 });

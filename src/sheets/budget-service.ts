@@ -52,8 +52,11 @@ export class BudgetSheetService {
   }
 
   private async loadTab(tab: string): Promise<TabState> {
-    const { values, formulas } = await this.client.readTab(tab, this.readRange);
-    return { layout: detectLayout(values), values, formulas, tiles: detectAccountBalances(values) };
+    const [{ values, formulas }, merges] = await Promise.all([
+      this.client.readTab(tab, this.readRange),
+      this.client.readMerges(tab),
+    ]);
+    return { layout: detectLayout(values, merges), values, formulas, tiles: detectAccountBalances(values) };
   }
 
   async prepare(text: string, parse: Parser, now: Date = new Date()): Promise<Prepared> {
@@ -178,13 +181,6 @@ export class BudgetSheetService {
       await this.client.writeCells(
         tab,
         tabWritten.flatMap((entry) => entry.changes.map((change) => ({ a1: change.a1, value: change.after }))),
-      );
-      // Amount cells get the euro format explicitly, so the "€" stays on the left of the number.
-      await this.client.formatAmountCells(
-        tab,
-        tabWritten.flatMap((entry) =>
-          entry.changes.filter((change) => change.kind === "amount").map((change) => ({ row: change.row, col: change.col })),
-        ),
       );
       written.push(...tabWritten);
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BudgetIntent } from "../../src/ai/budget-intent.js";
 import { BudgetSheetService } from "../../src/sheets/budget-service.js";
-import type { CellPos, CellWrite, SheetsClient } from "../../src/sheets/client.js";
+import type { CellWrite, MergeRange, SheetsClient } from "../../src/sheets/client.js";
 import type { CellValue, Grid } from "../../src/sheets/layout.js";
 import { PlanError } from "../../src/sheets/plan.js";
 import { buildMonthGrid } from "./fixture.js";
@@ -9,9 +9,9 @@ import { buildMonthGrid } from "./fixture.js";
 class FakeSheets implements SheetsClient {
   tabs: Record<string, { values: Grid; formulas: Grid }> = { "Dec 2026": buildMonthGrid(), "Jan 2027": buildMonthGrid() };
   writes: { tab: string; writes: CellWrite[] }[] = [];
-  formatted: { tab: string; cells: CellPos[] }[] = [];
-  async formatAmountCells(tab: string, cells: CellPos[]) {
-    this.formatted.push({ tab, cells });
+  merges: MergeRange[] = [];
+  async readMerges() {
+    return this.merges;
   }
 
   async listTabs() {
@@ -96,11 +96,6 @@ describe("BudgetSheetService", () => {
     expect(fake.writes[0]!.tab).toBe("Dec 2026");
     const addrs = fake.writes[0]!.writes.map((w) => w.a1);
     expect(addrs).toEqual(["K24", "M24", "K25", "M25"]);
-    // Only the amount cells are formatted, not the names.
-    expect(fake.formatted[0]!.cells).toEqual([
-      { row: 23, col: 12 },
-      { row: 24, col: 12 },
-    ]);
   });
 
   it("refuses to commit an item with a problem", async () => {

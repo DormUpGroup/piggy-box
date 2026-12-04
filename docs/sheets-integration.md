@@ -25,6 +25,10 @@ When the three sheet variables are set, the old ledger commands (/balance, /acco
 
 Remove the sheet variables and the old menu comes back.
 
+## Merged amount cells
+
+In the template each PLANNED / ACTUAL header is merged over two cells: a narrow one that shows "€" and a wide one for the number. The bot reads the merged ranges of the tab (`sheets.merges`) and writes the number to the right-most cell of the merge, never over the "€" cell. Number formats are not touched.
+
 ## Where things go
 
 - The month tab comes from the transaction date ("Dec 2026"). "вчера" and "3 декабря" are resolved by DeepSeek against today in `DEFAULT_TIMEZONE`.

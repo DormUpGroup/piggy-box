@@ -4,14 +4,8 @@ import type { GoogleTokenProvider } from "./google-auth.js";
 
 export type CellWrite = { a1: string; value: string | number | boolean };
 
-/** Zero-based cell position. */
-export type CellPos = { row: number; col: number };
-
-/**
- * Euro accounting format, the one the template's Bills rows show: "€" pinned left, number right.
- * Set explicitly on cells the bot writes, so an amount never ends up as a bare "16".
- */
-export const EURO_ACCOUNTING_FORMAT = '_([$€]* #,##0.00_);_([$€]* (#,##0.00);_([$€]* "-"??_);_(@_)';
+/** Merged range, zero-based, end exclusive (as the Sheets API returns it). */
+export type MergeRange = { startRow: number; endRow: number; startCol: number; endCol: number };
 
 export interface SheetsClient {
   listTabs(): Promise<string[]>;
@@ -19,8 +13,8 @@ export interface SheetsClient {
   readTab(tab: string, range: string): Promise<{ values: Grid; formulas: Grid }>;
   readCells(tab: string, cells: string[]): Promise<CellValue[]>;
   writeCells(tab: string, writes: CellWrite[]): Promise<void>;
-  /** Sets only the number format of the cells. Values and other formatting stay. */
-  formatAmountCells(tab: string, cells: CellPos[]): Promise<void>;
+  /** Merged ranges of a tab. The template merges each amount header over a narrow "€" cell and a number cell. */
+  readMerges(tab: string): Promise<MergeRange[]>;
 }
 
 const BASE = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -54,25 +48,11 @@ export class GoogleSheetsClient implements SheetsClient {
     return (await response.json()) as T;
   }
 
-  private sheetIds = new Map<string, number>();
-
-  private async loadTabs(): Promise<string[]> {
-    const body = await this.request<{ sheets?: { properties?: { title?: string; sheetId?: number } }[] }>(
-      "?fields=sheets.properties(title,sheetId)",
-    );
-    this.sheetIds.clear();
-    const titles: string[] = [];
-    for (const sheet of body.sheets ?? []) {
-      const title = sheet.properties?.title;
-      if (!title) continue;
-      titles.push(title);
-      if (typeof sheet.properties?.sheetId === "number") this.sheetIds.set(title, sheet.properties.sheetId);
-    }
-    return titles;
-  }
-
   async listTabs(): Promise<string[]> {
-    return this.loadTabs();
+    const body = await this.request<{ sheets?: { properties?: { title?: string } }[] }>(
+      "?fields=sheets.properties.title",
+    );
+    return (body.sheets ?? []).map((sheet) => sheet.properties?.title ?? "").filter(Boolean);
   }
 
   private async batchGet(ranges: string[], render: "UNFORMATTED_VALUE" | "FORMULA"): Promise<Grid[]> {
@@ -110,31 +90,19 @@ export class GoogleSheetsClient implements SheetsClient {
     });
   }
 
-  async formatAmountCells(tab: string, cells: CellPos[]): Promise<void> {
-    if (cells.length === 0) return;
-    let sheetId = this.sheetIds.get(tab);
-    if (sheetId === undefined) {
-      await this.loadTabs();
-      sheetId = this.sheetIds.get(tab);
-    }
-    if (sheetId === undefined) throw new Error(`Не нашёл вкладку «${tab}» для формата ячеек`);
-    await this.request(":batchUpdate", {
-      method: "POST",
-      body: JSON.stringify({
-        requests: cells.map((cell) => ({
-          repeatCell: {
-            range: {
-              sheetId,
-              startRowIndex: cell.row,
-              endRowIndex: cell.row + 1,
-              startColumnIndex: cell.col,
-              endColumnIndex: cell.col + 1,
-            },
-            cell: { userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: EURO_ACCOUNTING_FORMAT } } },
-            fields: "userEnteredFormat.numberFormat",
-          },
-        })),
-      }),
-    });
+  async readMerges(tab: string): Promise<MergeRange[]> {
+    const body = await this.request<{
+      sheets?: {
+        properties?: { title?: string };
+        merges?: { startRowIndex?: number; endRowIndex?: number; startColumnIndex?: number; endColumnIndex?: number }[];
+      }[];
+    }>("?fields=sheets(properties.title,merges)");
+    const sheet = (body.sheets ?? []).find((candidate) => candidate.properties?.title === tab);
+    return (sheet?.merges ?? []).map((merge) => ({
+      startRow: merge.startRowIndex ?? 0,
+      endRow: merge.endRowIndex ?? 0,
+      startCol: merge.startColumnIndex ?? 0,
+      endCol: merge.endColumnIndex ?? 0,
+    }));
   }
 }

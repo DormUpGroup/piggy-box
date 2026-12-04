@@ -4,6 +4,8 @@
  * hard-coded cell addresses. Rows and columns are zero-based.
  */
 
+import type { MergeRange } from "./client.js";
+
 export type CellValue = string | number | boolean | null;
 export type Grid = CellValue[][];
 
@@ -75,7 +77,18 @@ function findInRow(grid: Grid, row: number, from: number, to: number, label: str
   return undefined;
 }
 
-export function detectLayout(grid: Grid): MonthLayout {
+/**
+ * The template merges each PLANNED / ACTUAL header over two cells: a narrow one that shows "€" and a
+ * wide one that holds the number. The number lives in the right-most cell of the merge.
+ */
+function amountColumn(merges: MergeRange[], row: number, col: number): number {
+  const merge = merges.find(
+    (range) => row >= range.startRow && row < range.endRow && col >= range.startCol && col < range.endCol,
+  );
+  return merge ? merge.endCol - 1 : col;
+}
+
+export function detectLayout(grid: Grid, merges: MergeRange[] = []): MonthLayout {
   const candidates = findCandidates(grid);
   const width = Math.max(0, ...grid.map((row) => row.length));
   const layout: MonthLayout = {};
@@ -97,8 +110,8 @@ export function detectLayout(grid: Grid): MonthLayout {
       const actual = findInRow(grid, r, candidate.col, endCol, "ACTUAL");
       if (planned !== undefined && actual !== undefined) {
         subRow = r;
-        plannedCol = planned;
-        actualCol = actual;
+        plannedCol = amountColumn(merges, r, planned);
+        actualCol = amountColumn(merges, r, actual);
         break;
       }
     }
