@@ -146,3 +146,14 @@ describe("card balances", () => {
     expect(cell(fake, "AN5")).toBe(7760.79);
   });
 });
+
+describe("debug report", () => {
+  it("lists blocks with cells and the card tiles with addresses", async () => {
+    const service = new BudgetSheetService(new Fake(), options);
+    const report = await service.debugReport(now);
+    expect(report).toContain("Текущая: Dec 2026");
+    expect(report).toMatch(/expense: имя K22, план L22, факт M22, строки 24–/);
+    expect(report).toContain("UNICREDIT AH5=4615");
+    expect(report).toContain("TOTAL AN5=7760.79");
+  });
+});

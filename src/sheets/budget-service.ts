@@ -1,7 +1,8 @@
 import type { BudgetIntent, BudgetItem, ParseContext } from "../ai/budget-intent.js";
 import type { SheetsClient } from "./client.js";
+import { cellA1 } from "./a1.js";
 import { BALANCE_SIGN, matchCard, planBalanceChanges, previewBalance, type BalancePreview } from "./cards.js";
-import { detectAccountBalances, detectLayout, existingNames, type AccountBalance, type CellValue, type Grid, type MonthLayout } from "./layout.js";
+import { BLOCK_KINDS, detectAccountBalances, detectLayout, existingNames, type AccountBalance, type CellValue, type Grid, type MonthLayout } from "./layout.js";
 import { planWrite, PlanError, sameCellValue, type CellChange } from "./plan.js";
 import { summarizeMonth, type MonthSummary } from "./summary.js";
 import { resolveTab, tabNameForDate, todayIso } from "./tabs.js";
@@ -56,7 +57,7 @@ export class BudgetSheetService {
       this.client.readTab(tab, this.readRange),
       this.client.readMerges(tab),
     ]);
-    return { layout: detectLayout(values, merges), values, formulas, tiles: detectAccountBalances(values) };
+    return { layout: detectLayout(values, merges), values, formulas, tiles: detectAccountBalances(values, merges) };
   }
 
   async prepare(text: string, parse: Parser, now: Date = new Date()): Promise<Prepared> {
@@ -130,13 +131,36 @@ export class BudgetSheetService {
     return { ...prepared, balance: previewBalance(card, delta, state.values, state.formulas) };
   }
 
+  /** What the bot found on the current tab, for /debug_sheet. */
+  async debugReport(now: Date = new Date()): Promise<string> {
+    const today = todayIso(this.options.timeZone, now);
+    const tabs = await this.client.listTabs();
+    const tab = resolveTab(today, tabs);
+    const lines = [`Вкладки: ${tabs.join(", ")}`, `Текущая: ${tab ?? `нет «${tabNameForDate(today)}»`}`];
+    if (!tab) return lines.join("\n");
+    const state = await this.loadTab(tab);
+    for (const kind of BLOCK_KINDS) {
+      const block = state.layout[kind];
+      lines.push(
+        block
+          ? `${kind}: имя ${cellA1(block.headerRow, block.nameCol)}, план ${cellA1(block.headerRow, block.plannedCol)}, факт ${cellA1(block.headerRow, block.actualCol)}, строки ${block.firstDataRow + 1}–${block.lastDataRow + 1}`
+          : `${kind}: НЕ НАЙДЕН`,
+      );
+    }
+    lines.push(
+      state.tiles.length > 0
+        ? `Плитки: ${state.tiles.map((tile) => `${tile.name} ${cellA1(tile.row, tile.col)}=${tile.amount}`).join("; ")}`
+        : "Плитки с остатками: НЕ НАЙДЕНЫ",
+    );
+    return lines.join("\n");
+  }
+
   /** Card balances from the tiles at the top of the current month tab. */
   async accountBalances(now: Date = new Date()): Promise<{ tab: string; balances: AccountBalance[] }> {
     const today = todayIso(this.options.timeZone, now);
     const tab = resolveTab(today, await this.client.listTabs());
     if (!tab) throw new PlanError(`Нет вкладки «${tabNameForDate(today)}».`);
-    const { values } = await this.client.readTab(tab, this.readRange);
-    const balances = detectAccountBalances(values);
+    const { tiles: balances } = await this.loadTab(tab);
     if (balances.length === 0) {
       throw new PlanError("Не нашёл блок с остатками по картам вверху вкладки (UNICREDIT, REVOLUT, TOTAL…).");
     }

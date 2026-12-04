@@ -44,6 +44,7 @@ import {
   handleBudgetCancel,
   handleBudgetBalances,
   handleBudgetConfirm,
+  handleBudgetDebug,
   handleBudgetRenameStart,
   handleBudgetText,
   handleBudgetSummary,
@@ -69,6 +70,7 @@ export function createBot(): Bot<BotContext> {
     bot.command("help", async (ctx) => {
       await ctx.reply(formatSheetHelp(), { parse_mode: "HTML", reply_markup: sheetMenuKeyboard() });
     });
+    bot.command("debug_sheet", (ctx) => handleBudgetDebug(ctx));
     bot.command("balance", (ctx) => handleBudgetBalances(ctx));
     bot.command("summary", (ctx) => handleBudgetSummary(ctx));
     bot.command("undo", (ctx) => handleBudgetUndoLast(ctx));

@@ -299,6 +299,15 @@ export async function handleBudgetBalances(ctx: BotContext): Promise<void> {
   }
 }
 
+export async function handleBudgetDebug(ctx: BotContext): Promise<void> {
+  try {
+    const report = await getService().sheets.debugReport();
+    await ctx.reply(`<pre>${escapeHtml(report)}</pre>`, { parse_mode: "HTML" });
+  } catch (error) {
+    await ctx.reply(`⚠️ ${escapeHtml(userMessage(error))}`, { parse_mode: "HTML" });
+  }
+}
+
 export async function handleBudgetSummary(ctx: BotContext): Promise<void> {
   await ctx.replyWithChatAction("typing").catch(() => undefined);
   try {

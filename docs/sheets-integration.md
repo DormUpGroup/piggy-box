@@ -19,6 +19,7 @@ When the three sheet variables are set, the old ledger commands (/balance, /acco
 
 - text and voice messages;
 - "💳 Балансы" or /balance: card balances (UNICREDIT, REVOLUT… and TOTAL) read from the tiles at the top of the current month tab, found by their headers. Read only.
+- /debug_sheet: sends the headers, ranges and card tiles the bot found on the current tab (cell addresses), for when something lands in the wrong place.
 - "📊 Итоги месяца" or /summary: planned and actual per block and what is left, computed from the rows of the current month tab;
 - "↩️ Откатить последнее" or /undo, plus the "↩️ Откатить" button under each write;
 - /start and /help.

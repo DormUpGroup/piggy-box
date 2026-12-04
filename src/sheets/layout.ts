@@ -181,13 +181,39 @@ export function existingNames(layout: MonthLayout, grid: Grid): Partial<Record<B
 /** `row` and `col` point at the cell that holds the amount (zero-based). */
 export type AccountBalance = { name: string; amount: number; isTotal: boolean; row: number; col: number };
 
+/** Number from a cell: a real number, or text such as "€4,615.00" / "4 615,00 €". */
+export function parseMoneyCell(value: CellValue): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  let text = value.replace(/[€$£₪\s\u00a0]/g, "");
+  if (!/^[-+(]?\d[\d.,]*\)?$/.test(text)) return null;
+  const negative = text.startsWith("-") || text.startsWith("(");
+  text = text.replace(/[-+()]/g, "");
+  const lastComma = text.lastIndexOf(",");
+  const lastDot = text.lastIndexOf(".");
+  // The last separator is the decimal one when it is followed by 1-2 digits.
+  const decimalSep = Math.max(lastComma, lastDot);
+  const hasDecimals = decimalSep >= 0 && text.length - decimalSep - 1 <= 2;
+  const digits = hasDecimals
+    ? `${text.slice(0, decimalSep).replace(/[.,]/g, "")}.${text.slice(decimalSep + 1)}`
+    : text.replace(/[.,]/g, "");
+  const parsed = Number(digits);
+  if (!Number.isFinite(parsed)) return null;
+  return negative ? -parsed : parsed;
+}
+
+const TILE_SEARCH_ROWS = 12;
+const TILE_VALUE_ROWS_BELOW = 4;
+
 /**
- * The tiles at the top of the tab: INCOME, EXPENSES, BILLS... followed by one tile per card and TOTAL.
- * Found by header text. The tile row is the one with several block labels and no PLANNED / ACTUAL
- * header under it. A card tile is any other text label on that row with a number right below it.
+ * The tiles at the top of the tab: INCOME, EXPENSES, BILLS... then one tile per card and TOTAL.
+ * The row that holds several block labels is the tile row. In the template the label and its value
+ * are merged over several rows and columns, so the number sits a few rows below the label, in the
+ * top-left cell of the merge. A card tile is any other text label on that row that has a number
+ * under it.
  */
-export function detectAccountBalances(grid: Grid): AccountBalance[] {
-  const searchRows = Math.min(grid.length, 12);
+export function detectAccountBalances(grid: Grid, merges: MergeRange[] = []): AccountBalance[] {
+  const searchRows = Math.min(grid.length, TILE_SEARCH_ROWS);
   for (let r = 0; r < searchRows; r += 1) {
     const row = grid[r] ?? [];
     const kindLabels = row.filter((value) => LABELS[normalizeLabel(value)]).length;
@@ -198,9 +224,24 @@ export function detectAccountBalances(grid: Grid): AccountBalance[] {
       if (typeof value !== "string" || !value.trim()) return;
       const label = normalizeLabel(value);
       if (LABELS[label]) return;
-      const below = cellAt(grid, r + 1, c);
-      if (typeof below !== "number" || !Number.isFinite(below)) return;
-      out.push({ name: value.trim(), amount: Math.round(below * 100) / 100, isTotal: label === "TOTAL", row: r + 1, col: c });
+
+      // Columns the label covers: its merge, or just its own column.
+      const merge = merges.find((range) => r >= range.startRow && r < range.endRow && c >= range.startCol && c < range.endCol);
+      const fromCol = merge ? merge.startCol : c;
+      const toCol = merge ? merge.endCol : c + 1;
+      const firstRowBelow = merge ? merge.endRow : r + 1;
+
+      for (let rr = firstRowBelow; rr < firstRowBelow + TILE_VALUE_ROWS_BELOW && rr < grid.length; rr += 1) {
+        let found = false;
+        for (let cc = fromCol; cc < toCol; cc += 1) {
+          const amount = parseMoneyCell(cellAt(grid, rr, cc));
+          if (amount === null) continue;
+          out.push({ name: value.trim().replace(/\s+/g, " "), amount: Math.round(amount * 100) / 100, isTotal: label === "TOTAL", row: rr, col: cc });
+          found = true;
+          break;
+        }
+        if (found) break;
+      }
     });
     return out;
   }
