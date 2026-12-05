@@ -1,7 +1,25 @@
 {
   "name": "piggy-box",
   "version": "0.1.0",
-  "description": "FinanceBot — personal AI finance assistant for Telegram",
+  "description": "Personal finance assistant for Telegram: text and voice to Google Sheets via DeepSeek, with a Postgres ledger",
+  "keywords": [
+    "telegram-bot",
+    "personal-finance",
+    "google-sheets",
+    "deepseek",
+    "whisper",
+    "grammy",
+    "prisma"
+  ],
+  "homepage": "https://github.com/DormUpGroup/piggy-box#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DormUpGroup/piggy-box.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DormUpGroup/piggy-box/issues"
+  },
+  "license": "UNLICENSED",
   "private": true,
   "type": "module",
   "scripts": {
