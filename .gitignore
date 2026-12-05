@@ -8,3 +8,15 @@ coverage/
 .idea/
 .vscode/
 *.tsbuildinfo
+
+# Secrets and private data: never commit these
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+service-account*.json
+*-credentials.json
+credentials*.json
+*.patch
+uploads/

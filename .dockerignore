@@ -9,3 +9,11 @@ docs
 tests
 *.log
 coverage
+*.pem
+*.key
+*.p12
+service-account*.json
+*-credentials.json
+credentials*.json
+*.patch
+uploads

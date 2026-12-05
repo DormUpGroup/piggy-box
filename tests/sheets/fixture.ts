@@ -18,20 +18,20 @@ export function buildMonthGrid(options: { expenseDateColumn?: boolean } = {}): {
   set(3, 24, "BILLS");
   set(4, 10, 0);
   set(3, 33, "UNICREDIT");
-  set(4, 33, 4615);
+  set(4, 33, 1500);
   set(3, 35, "CREDIT AGR");
-  set(4, 35, 2031.79);
+  set(4, 35, 1240.55);
   set(3, 37, "REVOLUT");
-  set(4, 37, 1114);
+  set(4, 37, 1080);
   set(3, 39, "TOTAL");
-  set(4, 39, 7760.79);
+  set(4, 39, 3820.55);
 
   // Income: columns 2..4
   set(21, 2, "INCOME");
   set(22, 2, "PLANNED");
   set(22, 3, "ACTUAL");
-  set(23, 1, "Ravenna");
-  set(23, 2, 3450);
+  set(23, 1, "Scholarship");
+  set(23, 2, 2000);
 
   // Expense: columns 10..13
   set(21, 10, "EXPENSE");

@@ -7,18 +7,23 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+# Build and run as the unprivileged "node" user from the base image, so the app never runs as root.
+# It owns /app, so npm, prisma generate and migrations can write there exactly as before.
+RUN chown node:node /app
+USER node
 
 # Dependencies first so the layer is cached. Dev dependencies stay: tsc builds the app and the
 # prisma CLI runs migrations on start.
-COPY package.json package-lock.json ./
-COPY prisma ./prisma
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node prisma ./prisma
 RUN npm ci
 
-COPY tsconfig.json ./
-COPY src ./src
+COPY --chown=node:node tsconfig.json ./
+COPY --chown=node:node src ./src
 RUN npx prisma generate && npm run build
 
 ENV NODE_ENV=production
+# Secrets come from Railway variables at run time. None are copied into the image (see .dockerignore).
 # Railway sets PORT; /health answers on it.
 EXPOSE 3000
 

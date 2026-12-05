@@ -109,10 +109,10 @@ describe("balances screen", () => {
     g[2]![1] = "December";
     g[4]![1] = 46357; // date serial under the month title
     g[2]![10] = "INCOME"; g[2]![14] = "EXPENSES"; g[2]![18] = "BILLS";
-    g[2]![30] = spaced("UNICREDIT"); g[4]![30] = 4615;
-    g[2]![34] = spaced("CREDITAGR"); g[4]![34] = 2031.79;
-    g[2]![38] = "REVOLUT"; g[4]![38] = 1114;
-    g[2]![42] = "TOTAL"; g[4]![42] = 7760.79;
+    g[2]![30] = spaced("UNICREDIT"); g[4]![30] = 1500;
+    g[2]![34] = spaced("CREDITAGR"); g[4]![34] = 1240.55;
+    g[2]![38] = "REVOLUT"; g[4]![38] = 1080;
+    g[2]![42] = "TOTAL"; g[4]![42] = 3820.55;
     return g;
   };
 
@@ -149,10 +149,10 @@ describe("balances screen", () => {
       timeZone: "Europe/Rome",
     });
     expect(text).toContain("<pre>");
-    expect(text).toContain("💳 <b>Балансы · Dec 2026</b>\n━━━━━━━━━━━━━━\n<pre>Unicredit   €4,615.00");
-    expect(text).toContain("Credit Agr  €2,031.79");
-    expect(text).toContain("Revolut     €1,114.00");
-    expect(text).toContain("💰 <b>Итого €7,760.79</b>");
+    expect(text).toContain("💳 <b>Балансы · Dec 2026</b>\n━━━━━━━━━━━━━━\n<pre>Unicredit   €1,500.00");
+    expect(text).toContain("Credit Agr  €1,240.55");
+    expect(text).toContain("Revolut     €1,080.00");
+    expect(text).toContain("💰 <b>Итого €3,820.55</b>");
     expect(text).toContain("Обновлено 04.12, 21:30");
     expect(text).not.toContain("December");
     expect(text).not.toContain("как есть");
@@ -161,9 +161,9 @@ describe("balances screen", () => {
 
   it("warns when the cards do not add up to TOTAL", () => {
     const g = grid();
-    g[4]![42] = 7000;
+    g[4]![42] = 3000;
     const text = formatAccountBalances("Dec 2026", detectAccountBalances(g), "EUR");
-    expect(text).toContain("⚠️ Сумма карт €7,760.79, в TOTAL €7,000.00. Разница -€760.79.");
+    expect(text).toContain("⚠️ Сумма карт €3,820.55, в TOTAL €3,000.00. Разница -€820.55.");
   });
 });
 
