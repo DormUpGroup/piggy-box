@@ -12,7 +12,7 @@ describe("summarizeMonth", () => {
     values[23]![12] = 20; // first expense row actual
     values[24]![12] = 5.5;
     const summary = summarizeMonth(detectLayout(values), values);
-    expect(summary.income).toEqual({ planned: 3450, actual: 3000 });
+    expect(summary.income).toEqual({ planned: 2000, actual: 3000 });
     expect(summary.expense).toEqual({ planned: 0, actual: 25.5 });
     expect(summary.bill).toEqual({ planned: 759.9, actual: 650 });
     expect(summary.savings).toEqual({ planned: 200, actual: 200 });
@@ -50,10 +50,10 @@ describe("account balances", () => {
     const { values } = buildMonthGrid();
     const balances = detectAccountBalances(values);
     expect(balances).toEqual([
-      { name: "UNICREDIT", amount: 4615, isTotal: false, row: 4, col: 33 },
-      { name: "CREDIT AGR", amount: 2031.79, isTotal: false, row: 4, col: 35 },
-      { name: "REVOLUT", amount: 1114, isTotal: false, row: 4, col: 37 },
-      { name: "TOTAL", amount: 7760.79, isTotal: true, row: 4, col: 39 },
+      { name: "UNICREDIT", amount: 1500, isTotal: false, row: 4, col: 33 },
+      { name: "CREDIT AGR", amount: 1240.55, isTotal: false, row: 4, col: 35 },
+      { name: "REVOLUT", amount: 1080, isTotal: false, row: 4, col: 37 },
+      { name: "TOTAL", amount: 3820.55, isTotal: true, row: 4, col: 39 },
     ]);
   });
   it("returns nothing when there is no tile row", () => {
@@ -63,18 +63,18 @@ describe("account balances", () => {
   it("formats cards and total", () => {
     const text = formatAccountBalances("Dec 2026", detectAccountBalances(buildMonthGrid().values), "EUR");
     expect(text).toContain("Revolut");
-    expect(text).toContain("€1,114.00");
-    expect(text).toContain("💰 <b>Итого €7,760.79</b>");
+    expect(text).toContain("€1,080.00");
+    expect(text).toContain("💰 <b>Итого €3,820.55</b>");
   });
 });
 
 describe("summary look", () => {
   it("is a <pre> table with plan and fact columns, thousands separators and a bold remainder", () => {
     const { values } = buildMonthGrid();
-    values[23]![3] = 3450;
+    values[23]![3] = 2000;
     const text = formatMonthSummary("Dec 2026", summarizeMonth(detectLayout(values), values), "EUR");
     expect(text).toContain("📊 <b>Итоги · Dec 2026</b>\n━━━━━━━━━━━━━━\n<pre>");
-    expect(text).toMatch(/Доходы\s+€3,450\.00\s+€3,450\.00/);
+    expect(text).toMatch(/Доходы\s+€2,000\.00\s+€2,000\.00/);
     expect(text).toMatch(/Счета\s+€759\.90\s+€650\.00/);
     expect(text).toContain("🧮 <b>Остаток");
   });

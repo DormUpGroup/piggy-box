@@ -21,10 +21,10 @@ function buildHeader(valueAsText = false): { grid: Grid; merges: MergeRange[] } 
   tile(18, "BILLS", 659.9);
   tile(22, "SAVINGS", 200);
   tile(26, "DEBT", 0);
-  tile(30, "UNICREDIT", 4615);
-  tile(34, "Credit  Agr", 2031.79);
-  tile(38, "REVOLUT", 1114);
-  tile(42, "TOTAL", 7760.79);
+  tile(30, "UNICREDIT", 1500);
+  tile(34, "Credit  Agr", 1240.55);
+  tile(38, "REVOLUT", 1080);
+  tile(42, "TOTAL", 3820.55);
   return { grid, merges };
 }
 
@@ -32,15 +32,15 @@ describe("account tiles in a merged header", () => {
   it.each([
     ["numbers, with merges", false, true],
     ["numbers, no merge info", false, false],
-    ["text like €4,615.00, with merges", true, true],
+    ["text like €1,500.00, with merges", true, true],
   ])("finds all cards and TOTAL: %s", (_label, asText, useMerges) => {
     const { grid, merges } = buildHeader(asText);
     const tiles = detectAccountBalances(grid, useMerges ? merges : []);
     expect(tiles.map((t) => [t.name, t.amount, t.isTotal])).toEqual([
-      ["UNICREDIT", 4615, false],
-      ["Credit Agr", 2031.79, false],
-      ["REVOLUT", 1114, false],
-      ["TOTAL", 7760.79, true],
+      ["UNICREDIT", 1500, false],
+      ["Credit Agr", 1240.55, false],
+      ["REVOLUT", 1080, false],
+      ["TOTAL", 3820.55, true],
     ]);
   });
 
@@ -66,13 +66,13 @@ describe("account tiles in a merged header", () => {
 
 describe("parseMoneyCell", () => {
   it.each([
-    [4615, 4615],
-    ["€4,615.00", 4615],
-    ["€ 2 031,79", 2031.79],
-    ["1.114,00 €", 1114],
+    [1500, 1500],
+    ["€1,500.00", 1500],
+    ["€ 1 240,55", 1240.55],
+    ["1.080,00 €", 1080],
     ["-€5.50", -5.5],
     ["(12.00)", -12],
-    ["7760.79", 7760.79],
+    ["3820.55", 3820.55],
     ["1,000", 1000],
   ])("%j -> %j", (input, expected) => {
     expect(parseMoneyCell(input)).toBe(expected);

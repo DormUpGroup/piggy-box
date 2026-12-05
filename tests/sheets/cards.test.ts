@@ -74,33 +74,33 @@ describe("card balances", () => {
   it("charges Unicredit by default and lowers TOTAL too", async () => {
     const fake = new Fake();
     const { service, prepared } = await run(fake, [item({})]);
-    expect(prepared.items[0]!.balance).toMatchObject({ card: "UNICREDIT", delta: -5, before: 4615, after: 4610 });
+    expect(prepared.items[0]!.balance).toMatchObject({ card: "UNICREDIT", delta: -5, before: 1500, after: 1495 });
     await service.commit(prepared.items);
-    expect(cell(fake, "AH5")).toBe(4610);
-    expect(cell(fake, "AN5")).toBe(7755.79);
-    expect(cell(fake, "AL5")).toBe(1114);
+    expect(cell(fake, "AH5")).toBe(1495);
+    expect(cell(fake, "AN5")).toBe(3815.55);
+    expect(cell(fake, "AL5")).toBe(1080);
   });
 
   it("charges the named card", async () => {
     const fake = new Fake();
     const { service, prepared } = await run(fake, [item({ account: "Revolut" })]);
     await service.commit(prepared.items);
-    expect(cell(fake, "AL5")).toBe(1109);
-    expect(cell(fake, "AH5")).toBe(4615);
+    expect(cell(fake, "AL5")).toBe(1075);
+    expect(cell(fake, "AH5")).toBe(1500);
   });
 
   it("adds income to the card", async () => {
     const fake = new Fake();
     const { service, prepared } = await run(fake, [item({ block: "income", name: "Стипендия", amount: 800 })]);
     await service.commit(prepared.items);
-    expect(cell(fake, "AH5")).toBe(5415);
+    expect(cell(fake, "AH5")).toBe(2300);
   });
 
   it("applies two items on the same card one after another", async () => {
     const fake = new Fake();
     const { service, prepared } = await run(fake, [item({ amount: 5 }), item({ name: "Такси", amount: 12 })]);
     await service.commit(prepared.items);
-    expect(cell(fake, "AH5")).toBe(4598);
+    expect(cell(fake, "AH5")).toBe(1483);
   });
 
   it("does not move balances for planned entries or for another month", async () => {
@@ -111,7 +111,7 @@ describe("card balances", () => {
     ]);
     expect(prepared.items.map((p) => p.balance)).toEqual([undefined, undefined]);
     await service.commit(prepared.items);
-    expect(cell(fake, "AH5")).toBe(4615);
+    expect(cell(fake, "AH5")).toBe(1500);
   });
 
   it("blocks an unknown card instead of guessing", async () => {
@@ -133,7 +133,7 @@ describe("card balances", () => {
     fake.tabs["Dec 2026"]!.formulas[4]![39] = "=SUM(AH5:AL5)";
     const { service, prepared } = await run(fake, [item({})]);
     await service.commit(prepared.items);
-    expect(cell(fake, "AH5")).toBe(4610);
+    expect(cell(fake, "AH5")).toBe(1495);
     expect(fake.tabs["Dec 2026"]!.formulas[4]![39]).toBe("=SUM(AH5:AL5)");
   });
 
@@ -142,8 +142,8 @@ describe("card balances", () => {
     const { service, prepared } = await run(fake, [item({ account: "Revolut" })]);
     const [written] = await service.commit(prepared.items);
     await service.undo(written!.tab, written!.changes);
-    expect(cell(fake, "AL5")).toBe(1114);
-    expect(cell(fake, "AN5")).toBe(7760.79);
+    expect(cell(fake, "AL5")).toBe(1080);
+    expect(cell(fake, "AN5")).toBe(3820.55);
   });
 });
 
@@ -153,7 +153,7 @@ describe("debug report", () => {
     const report = await service.debugReport(now);
     expect(report).toContain("Текущая: Dec 2026");
     expect(report).toMatch(/expense: имя K22, план L22, факт M22, строки 24–/);
-    expect(report).toContain("UNICREDIT AH5=4615");
-    expect(report).toContain("TOTAL AN5=7760.79");
+    expect(report).toContain("UNICREDIT AH5=1500");
+    expect(report).toContain("TOTAL AN5=3820.55");
   });
 });
