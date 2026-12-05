@@ -13,9 +13,10 @@
 | Deterministic NL phrases (no LLM) | **Working** |
 | Neon / Prisma | **Working** |
 | HTTP `/health` | **Working** |
-| Notification ingestion API | Planned (Phase 2) |
+| Notification ingestion API (`/v1/ingest/events`) | **Working** (mock source) |
 | Android / iOS bridges | Planned (Phase 2) |
-| AI provider / NL intents | Planned (Phase 3) |
+| AI parsing (DeepSeek) + voice (Groq Whisper) into Google Sheets | **Working** (sheet mode) |
+| Spending analysis and insights | **Working** (sheet mode) |
 | Budgets / recurring / forecast | Planned (Phase 4) |
 | Telegram Mini App | Planned (Phase 5) |
 
@@ -28,7 +29,10 @@ src/
   finance/      Pure money + balance math (no I/O)
   db/           Prisma client
   config/       Env (Zod)
-  http/         Health (ingestion API later)
+  http/         Health check + ingestion API
+  ai/           DeepSeek parsing, Whisper transcription
+  sheets/       Google Sheets client, layout detection, write planning
+  analysis/     Spending analysis, categories, insights
 ```
 
 ## Money model
